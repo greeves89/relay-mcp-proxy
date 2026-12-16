@@ -6,7 +6,7 @@ Persönliches Gateway für MCP-Werkzeuge mit einem eigenen Pfad je Dienst. Der o
 
 1. Einen internen HTTPS-Ursprung wie `https://gateway.example.com` als PUBLIC_ORIGIN reservieren. Genau einen Prozess hinter dem Reverse-Proxy betreiben, nur intern erreichbar. Port 3000 intern über BIND_ADDRESS binden. Keine Anfrageinhalte, Abfrageparameter, Cookies, Tokens oder Callback-URLs protokollieren. Der Proxy begrenzt Anfragen nach direkter Gegenstelle, hinter einem Reverse-Proxy daher auch dort pro Person begrenzen.
 2. Entra-App für genau einen Mandanten registrieren. Web-Rückruf `/identity/callback` am öffentlichen Ursprung eintragen. API mit Kennung api:// gefolgt von der App-ID, delegiertem Scope `Mcp.Read` und Zugriffstoken Version 2 konfigurieren. App-Rollen `Jira.Read` und `Confluence.Read` für Benutzer anlegen und den jeweiligen Gruppen zuordnen. MFA und Zugriffsrichtlinien beim Identitätsanbieter konfigurieren. TENANT_ID, APP_ID, APP_SECRET und IDENTITY_ORIGIN (HTTPS-Ursprung des Identitätsanbieters ohne Mandant) über die geschützte Laufzeitumgebung setzen.
-3. Nur bei Nutzung von Rovo erforderlich. ROVO_MCP auf die offizielle HTTPS-Adresse mit Pfad /v2/mcp setzen. ROVO_AUTH_ORIGIN unabhängig mit dem freigegebenen Aussteller abgleichen. Nur den Gateway-Ursprung für den Rückruf `/oauth/callback` zulassen. Nach Freigabe einmalig lokal `node register.js` ausführen. Das Skript registriert einen öffentlichen PKCE-Client über die offiziellen Metadaten und schreibt eine neue Datei .env.rovo mit Modus 0600. ROVO_ID, ROVO_AUTHORIZE und ROVO_TOKEN in die Laufzeitkonfiguration übernehmen. Alternativ einen bestehenden Client mit diesen Angaben und gegebenenfalls ROVO_SECRET für client_secret_post verwenden. Endpunkte sind ausschließlich durch die Administration konfigurierbar.
+3. Nur bei Nutzung von Rovo erforderlich. ROVO_MCP auf die offizielle HTTPS-Adresse mit Pfad /v2/mcp setzen. ROVO_AUTH_ORIGIN unabhängig mit dem freigegebenen Aussteller abgleichen. Nur den Gateway-Ursprung für den Rückruf `/oauth/callback` zulassen. Nach Freigabe einmalig lokal `npm run register` ausführen. Das Skript registriert einen öffentlichen PKCE-Client über die offiziellen Metadaten und schreibt eine neue Datei .env.rovo mit Modus 0600. ROVO_ID, ROVO_AUTHORIZE und ROVO_TOKEN in die Laufzeitkonfiguration übernehmen. Alternativ einen bestehenden Client mit diesen Angaben und gegebenenfalls ROVO_SECRET für client_secret_post verwenden. Endpunkte sind ausschließlich durch die Administration konfigurierbar.
 4. Eine separate leere Datenbank mit eingeschränktem Dienstkonto bereitstellen. DATABASE_URL mit geschützter Verbindung und VAULT_KEY (zufällige 32 Byte in Base64, dauerhaft im Secret Store) setzen. Beim Start entsteht die Tabellen links und relay_settings. Ohne den passenden Schlüssel sind gespeicherte Verbindungen unlesbar. Vor Änderungen sichern.
 5. `npm ci --ignore-scripts` und `npm start`. Der Endpunkt GET /health prüft nur den laufenden Prozess. Alternativ liegt ein Dockerfile ohne veröffentlichte Ports bei.
 
@@ -45,7 +45,14 @@ Die Entra-App-Rolle `Relay.Admin` berechtigt zur Einrichtungshilfe und zur Ände
 
 ### Routing und Freigabe
 
-Beispiel mit `PUBLIC_ORIGIN=https://gateway.example.com`. Der Reverse-Proxy muss alle Pfade unverändert weiterreichen. Den Ursprung ohne Unterpfad konfigurieren.
+Die externe Adresse einmal in der lokalen `.env` im Projektordner setzen.
+
+```dotenv
+PUBLIC_ORIGIN=https://gateway.example.com
+```
+
+Ab Node 22.9 laden `npm start` und `npm run register` die optionale Datei. Bereits gesetzte Prozessvariablen haben Vorrang. Bei Docker die Variablen zur Laufzeit über `env_file` oder `--env-file` übergeben. Die Datei bleibt außerhalb des Images. Die Adresse muss für Browser und Clients erreichbar sein. HTTPS-Port bei Bedarf ergänzen. Relay verwendet diese Adresse für alle angezeigten URLs, Metadaten und Rückrufe. Es ignoriert Host- und Forwarded-Header für die Adressbildung. Nach einem Wechsel die Freigabe und Rückrufe bei den Anbietern sowie die Client-URLs anpassen und den Prozess neu starten. Der isolierte Browserpilot behält seine lokale Testadresse.
+ Der Reverse-Proxy muss alle Pfade unverändert weiterreichen. Den Ursprung ohne Unterpfad konfigurieren.
 
 | Zweck | Pfad | Eintrag |
 | --- | --- | --- |
@@ -89,3 +96,13 @@ Für Rovo in der Organisationsverwaltung die Relay-Domain unter Connectors beim 
 ### Erscheinungsbild
 
 **Erscheinungsbild** öffnen, öffentliche Firmenwebsite eingeben und **Scannen** wählen. Relay liest HTML und bis zu fünf Stylesheets desselben Ursprungs über HTTPS mit öffentlicher IPv4-Adresse. Dynamisch geladene Gestaltung kann fehlen. Der Scan führt keine Skripte aus und installiert keine Schriften. Eine vorgeschlagene Akzentfarbe wählen, Schrift prüfen und bei Bedarf ändern. Nicht installierte Schriften erhalten eine Ersatzschrift. Erst **Übernehmen** speichert Farbe und Schriftname in PostgreSQL. Die Website-Adresse wird nicht gespeichert. Andere Sitzungen übernehmen die Änderung beim Neuladen. Für eine Rückkehr zum Standard **Standard anzeigen** und **Übernehmen** wählen.
+
+### Erster Chat mit dem Rovo-Adapter
+
+1. Im Adminbereich von Open WebUI die externe WebUI-URL prüfen. Unter Integrationen → Tools eine Verbindung mit der ID `relay-atlassian` anlegen. Die Server-URL in Relay unter Einrichtung → Atlassian Cloud kopieren.
+2. Streamable HTTP und OAuth 2.1 (Static) wählen. Bei der Entra-Client-App für Open WebUI den Rückruf `https://chat.example.com/oauth/clients/mcp:relay-atlassian/callback` mit der eigenen WebUI-Adresse registrieren. Die tatsächliche Connection ID muss übereinstimmen. Den externen Rückruf des Rovo-Adapters ausschließlich beim Anbieter hinterlegen.
+3. Client-ID, Secret der Client-App und delegierten Scope aus der Einrichtung eintragen. Discovery prüfen, Register Client ausführen, speichern und die Gruppe berechtigen.
+4. Als Benutzer einen Chat öffnen. Vor dem ersten Katalogabruf in einem weiteren Tab `https://gateway.example.com/connect/atlassian` öffnen. Mit demselben Organisationskonto anmelden, das eigene Atlassian-Konto auswählen, die Site prüfen und den Zugriff bestätigen. Zurück in Relay die Verbindung prüfen. Diese Verknüpfung erfolgt getrennt vom OAuth-Dialog des Chats.
+5. Im Chat unter + → Tools den Dienst einschalten. Die persönliche Entra-Anmeldung im selben Browser abschließen. Nach der Rückkehr das aktivierte Werkzeug prüfen. Bei einem früheren Verbindungsfehler nach der Kontoverknüpfung erneut einschalten.
+6. Als Test „Lies ein sichtbares Jira-Projekt und zeige Schlüssel und Namen. Frage bei mehreren Sites nach.“ senden. Für Confluence „Lies einen sichtbaren Confluence-Bereich und zeige Schlüssel und Titel.“ verwenden.
+7. Werkzeugergebnis im Chat aufklappen, mit der Quelle vergleichen und im Portal den Vorgang mit Herkunft MCP prüfen. Katalogaufruf und Datenabruf unterscheiden. Kein Treffer oder ein grüner Verbindungstest allein bestätigt keinen gelesenen Datensatz.

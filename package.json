@@ -4,7 +4,8 @@
   "description": "Relay – persönliches Gateway für MCP-Dienste",
   "scripts": {
     "test": "node --test",
-    "start": "node server.js"
+    "start": "node --env-file-if-exists=.env server.js",
+    "register": "node --env-file-if-exists=.env register.js"
   },
   "keywords": [],
   "dependencies": {
@@ -20,7 +21,7 @@
   },
   "type": "module",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.9.0"
   },
   "private": true,
   "devDependencies": {

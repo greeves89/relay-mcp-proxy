@@ -264,7 +264,11 @@ for (const admin of [false, true])
       .find((c) => c.startsWith("__Host-portal="))
       .split(";")[0];
     const setup = await fetch(new URL("/portal/setup", url), {
-      headers: { cookie },
+      headers: {
+        cookie,
+        "X-Forwarded-Host": "other.example.com",
+        "X-Forwarded-Proto": "http",
+      },
     });
     assert.equal(setup.status, admin ? 200 : 403);
     if (admin) {
@@ -277,6 +281,8 @@ for (const admin of [false, true])
         guide.services[0].callback,
         "https://example.com/oauth/callback",
       );
+      assert.equal(guide.origin, "https://example.com");
+      assert.equal(guide.identity, "https://example.com/identity/callback");
       assert.equal(guide.scope, "api://demo/Mcp.Read");
       assert.ok(!JSON.stringify(guide).includes("secret"));
     }

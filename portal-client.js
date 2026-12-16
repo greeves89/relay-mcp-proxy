@@ -466,6 +466,10 @@ function renderGuide(g, d) {
     return el;
   }
   const text = (box, s) => box.append(item("p", s));
+  text(
+    out,
+    "Die Adressen stammen aus PUBLIC_ORIGIN. Bei einem Domainwechsel den Server neu konfigurieren und die Rückrufe bei den Anbietern aktualisieren.",
+  );
   address("Server-URL für den MCP-Client", d.endpoint);
   if (d.callback) {
     address("OAuth-Rückruf beim Dienst", d.callback);
@@ -529,7 +533,47 @@ function renderGuide(g, d) {
     address(key, value);
     ids.append(out.lastChild.previousSibling, out.lastChild);
   }
-  const test = section("3 · Funktion prüfen");
+  text(
+    web,
+    "Empfohlene Connection ID für diesen Eintrag ist relay-" +
+      d.id +
+      ". Bei OAuth 2.1 (Static) lautet der Rückruf für diese ID <WebUI URL>/oauth/clients/mcp:relay-" +
+      d.id +
+      "/callback. Bei abweichender ID den tatsächlich angezeigten Wert verwenden.",
+  );
+  if (d.auth === "oauth") {
+    const onboarding = section("3 · Persönliches Konto verbinden");
+    text(
+      onboarding,
+      "Im selben Browser vor dem ersten Werkzeugaufruf den folgenden Link öffnen. Mit dem eigenen Organisationskonto anmelden, anschließend beim Dienst anmelden und Zugriff bestätigen. Zurück in Relay die Verbindung prüfen.",
+    );
+    const link = item("a", d.label + " verbinden", "primary");
+    link.href = g.origin + "/connect/" + d.id;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    onboarding.append(link);
+    text(
+      onboarding,
+      "Open WebUI startet bei OAuth 2.1 die Anmeldung bei Entra. Die Freigabe beim Dienst erfolgt separat in Relay. Bei einem fehlenden Konto kann bereits die Werkzeugliste scheitern.",
+    );
+  }
+  const test = section((d.auth === "oauth" ? "4" : "3") + " · Chat testen");
+  text(
+    test,
+    "In Open WebUI einen neuen Chat öffnen und unter + → Tools den Eintrag aktivieren. Bei OAuth 2.1 die persönliche Entra-Anmeldung im selben Browser abschließen. Nach der Rückkehr prüfen, ob das Werkzeug eingeschaltet ist.",
+  );
+  if (d.id === "atlassian") {
+    text(test, "Jira-Test mit Jira.Read");
+    text(
+      test,
+      "Lies mit dem Werkzeug ein für mich sichtbares Jira-Projekt. Zeige Schlüssel und Namen. Frage bei mehreren Sites nach. Erfinde keine Werte.",
+    );
+    text(test, "Confluence-Test mit Confluence.Read");
+    text(
+      test,
+      "Lies mit dem Werkzeug einen für mich sichtbaren Confluence-Bereich. Zeige Schlüssel und Titel. Melde fehlenden Zugriff ausdrücklich.",
+    );
+  }
   text(
     test,
     "In Relay die Verbindung prüfen. Danach in einem neuen Chat den Dienst aktivieren, ein freigegebenes Lesewerkzeug aufrufen und den zurückgegebenen Datensatz mit der Quelle vergleichen. Im Verlauf muss ein MCP-Aufruf unter dem eigenen Konto erscheinen. Mit einem zweiten Konto die Trennung prüfen.",

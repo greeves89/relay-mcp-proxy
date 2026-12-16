@@ -1,6 +1,7 @@
+import {publicOrigin} from "./origin.js";
 // Einmalige Registrierung nach Freigabe. Die Antwort bleibt in einer lokalen Datei.
 import { open } from "node:fs/promises";
-const app = new URL(process.env.PUBLIC_ORIGIN);
+const app = new URL(publicOrigin());
 const upstream = new URL(process.env.ROVO_MCP);
 const auth = new URL(process.env.ROVO_AUTH_ORIGIN);
 for (const u of [app, upstream, auth]) {

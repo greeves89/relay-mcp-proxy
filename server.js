@@ -1,3 +1,4 @@
+import { publicOrigin } from "./origin.js";
 import { themeStore } from "./appearance.js";
 import { registry } from "./services.js";
 import { permissions } from "./proxy.js";
@@ -24,7 +25,7 @@ function https(value) {
     throw Error("HTTPS erforderlich");
   return url;
 }
-const origin = https(env("PUBLIC_ORIGIN")).origin;
+const origin = publicOrigin();
 const tenant = env("TENANT_ID"),
   id = env("APP_ID");
 const authority = https(env("IDENTITY_ORIGIN")).origin + "/" + tenant;
