@@ -11,8 +11,8 @@ import { bridge } from "./bridge.js";
 import { openDirectory } from "./directory.js";
 
 const origin = "https://relay.example.com";
-const redirect_uri =
-  "https://chat.example.com/oauth/clients/mcp:relay-docs/callback";
+import { registerM365 } from "./m365.js";
+import { base as agents, fixture } from "./m365.fixture.js";
 const nonce = () => randomBytes(32).toString("base64url");
 const challenge = (v) => createHash("sha256").update(v).digest("base64url");
 const docs = {
@@ -35,16 +35,20 @@ const docs = {
   },
 };
 
-async function setup(t) {
+async function setup(t, config = docs) {
+  const redirect_uri =
+    "https://chat.example.com/oauth/clients/mcp:relay-" +
+    config.id +
+    "/callback";
   const path = await mkdtemp(tmpdir() + "/relay-generic-");
   t.after(() => rm(path, { recursive: true, force: true }));
   const managed = await openDirectory(path + "/list.json", [], origin);
-  await managed.save("docs", docs);
-  const service = managed.directory.get("docs");
+  await managed.save(config.id, config);
+  const service = managed.directory.get(config.id);
   const pending = new Map(),
     people = new Map(),
     calls = [];
-  const callback = "/oauth/docs/callback";
+  const callback = "/oauth/" + config.id + "/callback";
   // Nur die Anbietergrenze ersetzen. Relay muss beide PKCE-Strecken selbst verarbeiten.
   service.provider.exchange = async (fields) => {
     const flow = pending.get(fields.code);
@@ -113,13 +117,13 @@ async function setup(t) {
           code_challenge: challenge(verifier),
           code_challenge_method: "S256",
           scope: write ? "mcp:read mcp:write" : "mcp:read",
-          resource: origin + "/mcp/docs",
+          resource: origin + "/mcp/" + config.id,
         }),
     );
     const cookie = r.headers.get("set-cookie").split(";")[0];
     if (r.status === 200) {
       const html = await r.text();
-      assert.ok(html.includes(docs.url) && html.includes("lookup"));
+      assert.ok(html.includes(config.url) && html.includes(config.tools[0]));
       assert.equal(html.includes("<h2>Schreiben</h2>"), write);
       const consent = html.match(/name="state" value="([\w-]+)"/)?.[1];
       assert.ok(consent);
@@ -132,10 +136,10 @@ async function setup(t) {
     assert.equal(r.status, 303);
     const url = new URL(r.headers.get("location"));
     const q = url.searchParams;
-    assert.equal(url.origin + url.pathname, docs.oauth.authorize);
-    assert.equal(q.get("client_id"), docs.oauth.clientId);
-    assert.equal(q.get("scope"), docs.oauth.scope);
-    assert.equal(q.get("resource"), docs.url);
+    assert.equal(url.origin + url.pathname, config.oauth.authorize);
+    assert.equal(q.get("client_id"), config.oauth.clientId);
+    assert.equal(q.get("scope"), config.oauth.scope);
+    assert.equal(q.get("resource"), config.oauth.resource ?? null);
     assert.equal(q.get("redirect_uri"), origin + callback);
     assert.equal(q.get("code_challenge_method"), "S256");
     const code = nonce();
@@ -163,7 +167,7 @@ async function setup(t) {
   async function connect(g) {
     const client = new Client({ name: "test", version: "1" });
     await client.connect(
-      new StreamableHTTPClientTransport(new URL(base + "/mcp/docs"), {
+      new StreamableHTTPClientTransport(new URL(base + "/mcp/" + config.id), {
         requestInit: { headers: { Authorization: "Bearer " + g.access_token } },
       }),
     );
@@ -247,4 +251,37 @@ test("Geänderte Freigabe sperrt laufende OAuth-Anmeldung und bestehende Sitzung
     ).status,
     401,
   );
+});
+
+test("M365-Vorlage bindet beide PKCE-Strecken ans jeweilige Konto und sperrt Versand", async (t) => {
+  const config = await registerM365(agents, origin, fixture().send);
+  const { start, finish, connect, calls } = await setup(t, {
+    ...config,
+    enabled: true,
+  });
+  const [a, b] = await Promise.all([start("A"), start("B")]);
+  const [one, two] = await Promise.all([
+    finish(a).then(connect),
+    finish(b).then(connect),
+  ]);
+  for (const [client, person] of [
+    [one, "A"],
+    [two, "B"],
+  ]) {
+    const tools = (await client.listTools()).tools.map((x) => x.name);
+    assert.deepEqual(tools, config.tools);
+    for (const name of [
+      "ms_read_email",
+      "ms_list_chat_messages",
+      "ms_list_calendar_events",
+    ]) {
+      const result = await client.callTool({ name, arguments: {} });
+      assert.equal(result.content[0].text, person);
+    }
+    await assert.rejects(
+      client.callTool({ name: "ms_send_email", arguments: {} }),
+    );
+  }
+  assert.equal(calls.length, 6);
+  assert.ok(calls.every(([, name]) => config.tools.includes(name)));
 });
