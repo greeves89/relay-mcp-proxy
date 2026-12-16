@@ -50,7 +50,7 @@ export async function modernUpstream(
     fetch: request,
   });
   const client = new Client(
-    { name: "relay", version: "0.5.0" },
+    { name: "relay", version: "0.7.0" },
     {
       versionNegotiation: { mode: { pin: "2026-07-28" } },
       enforceStrictCapabilities: true,

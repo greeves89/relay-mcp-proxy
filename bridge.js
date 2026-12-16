@@ -1,6 +1,11 @@
 import express from "express";
 import { rateLimit } from "express-rate-limit";
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import {
+  createHash,
+  randomBytes,
+  randomUUID,
+  timingSafeEqual,
+} from "node:crypto";
 import { forward, atlassianCatalog, permissions } from "./proxy.js";
 import { openVault } from "./vault.js";
 const nonce = () => randomBytes(32).toString("base64url");
@@ -130,6 +135,22 @@ export function bridge(
     db.clean();
   }
   clean();
+  // Auch nach abgelaufenem Access bleibt ein Refresh eine aktive Sitzung.
+  // Beide verschlüsselten Kopien erhalten atomar dasselbe Pseudonym.
+  db.transaction(() => {
+    const ids = new Map();
+    for (const kind of ["access", "refresh"]) {
+      for (const { k, until, value } of db.entries(kind)) {
+        const id = ids.get(value.a) ?? value.sessionId ?? randomUUID();
+        ids.set(value.a, id);
+        if (value.sessionId === id && Number.isSafeInteger(value.created))
+          continue;
+        value.sessionId = id;
+        value.created = value.deadline - 30 * day;
+        db.set(kind, k, value, until);
+      }
+    }
+  });
   const timer = setInterval(clean, 60000);
   timer.unref();
   const err = (res, error = "invalid_grant", status = 400) =>
@@ -252,7 +273,13 @@ export function bridge(
         g.upRefresh || g.expiry > now + 1800000 ? nonce() : undefined;
     const a = hash(access_token),
       r = refresh_token ? hash(refresh_token) : null;
-    const record = { ...g, a, r };
+    const record = {
+      ...g,
+      a,
+      r,
+      sessionId: g.sessionId ?? randomUUID(),
+      created: g.created ?? now,
+    };
     db.transaction(() => {
       if (previous) drop(previous);
       else db.set("client", g.client, db.get("client", g.client));
@@ -612,7 +639,55 @@ export function bridge(
       throw Error();
     return g;
   }
+  function allowedWrites(g, sid, p) {
+    return g.write
+      ? p.write.filter((name) => {
+          if (sid !== "atlassian" || !g.providerScopes) return true;
+          return ["Jira", "Confluence"].some(
+            (product) =>
+              atlassianCatalog[product + ".Write"].includes(name) &&
+              g.providerScopes.includes(
+                "write:" + product.toLowerCase() + ":agent-interface",
+              ),
+          );
+        })
+      : [];
+  }
+  function sessions() {
+    const rows = new Map();
+    for (const kind of ["access", "refresh"]) {
+      for (const { value: g, until } of db.entries(kind)) {
+        const target = service(g.service);
+        if (!target || target.rev !== g.rev || !useClient(g.client)) continue;
+        rows.set(g.sessionId, { grant: g, expires: until });
+      }
+    }
+    return rows;
+  }
+  function listSessions() {
+    return [...sessions()]
+      .map(([id, { grant: g, expires }]) => ({
+        id,
+        service: g.service,
+        created: g.created,
+        expires,
+        write:
+          allowedWrites(g, g.service, service(g.service).policy).length > 0,
+      }))
+      .sort((a, b) => b.created - a.created || a.id.localeCompare(b.id));
+  }
+  function revokeSession(id) {
+    if (typeof id !== "string" || id.length !== 36) return false;
+    return db.transaction(() => {
+      const row = sessions().get(id);
+      if (!row) return false;
+      drop(row.grant);
+      return true;
+    });
+  }
   return {
+    listSessions,
+    revokeSession,
     install,
     close() {
       clearInterval(timer);
@@ -622,18 +697,7 @@ export function bridge(
       const id = hash(token),
         g = lookup(id, sid),
         p = service(sid).policy;
-      const writes = g.write
-        ? p.write.filter((name) => {
-            if (sid !== "atlassian" || !g.providerScopes) return true;
-            return ["Jira", "Confluence"].some(
-              (product) =>
-                atlassianCatalog[product + ".Write"].includes(name) &&
-                g.providerScopes.includes(
-                  "write:" + product.toLowerCase() + ":agent-interface",
-                ),
-            );
-          })
-        : [];
+      const writes = allowedWrites(g, sid, p);
       return {
         id,
         roles: [],

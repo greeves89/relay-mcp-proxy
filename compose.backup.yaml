@@ -1,0 +1,12 @@
+services:
+  relay:
+    environment:
+      RELAY_BACKUP_DIR: /backup
+      RELAY_BACKUP_KEY: ${RELAY_BACKUP_KEY:?RELAY_BACKUP_KEY fehlt}
+      RELAY_BACKUP_INTERVAL_MINUTES: ${RELAY_BACKUP_INTERVAL_MINUTES:-1440}
+    volumes:
+      - type: bind
+        source: ${RELAY_BACKUP_HOST_DIR:?Privates Backup-Verzeichnis angeben}
+        target: /backup
+        bind:
+          create_host_path: false

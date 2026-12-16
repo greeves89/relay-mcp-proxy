@@ -111,6 +111,9 @@ const app = application({
   skillsPath: process.env.RELAY_SERVICES_FILE
     ? join(dirname(process.env.RELAY_SERVICES_FILE), "skills.json")
     : undefined,
+  auditPath: process.env.RELAY_SERVICES_FILE
+    ? join(dirname(process.env.RELAY_SERVICES_FILE), "admin-audit.json")
+    : undefined,
   statsPath: process.env.RELAY_STATS_FILE,
   managed,
   adminPin: process.env.ADMIN_PIN,

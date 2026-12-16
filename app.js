@@ -1,4 +1,7 @@
+import { adminOidc } from "./admin-oidc.js";
+import { openAudit, operations } from "./operations.js";
 import { ownSkills } from "./own-skills.js";
+import { m365Setup } from "./m365.js";
 import { discovery } from "./discovery.js";
 import { modernRequest, modernResponse } from "./modern.js";
 import { management } from "./directory.js";
@@ -34,6 +37,10 @@ export function application({
   settings,
   managed,
   skillsPath,
+  oidc,
+  backups,
+  auditPath,
+  registrationOpen,
   statsPath,
   adminPin,
   bridge,
@@ -90,16 +97,32 @@ export function application({
     audit,
     directory,
     managed,
+    oidcLogin: !!oidc,
     statsPath,
     bridgeEnabled: !!bridge,
     adminPin: pilot ? undefined : adminPin,
     setupOnly,
   });
+  if (!pilot) {
+    adminOidc(app, origin, ui, oidc);
+    operations(app, {
+      origin,
+      audit: openAudit(auditPath),
+      bridge,
+      backups,
+      stats: ui.stats,
+      oidc,
+      pin: adminPin,
+      registrationOpen,
+      setupOnly,
+    });
+  }
   appearance(app, settings);
   let skillsFor = () => [];
   if (managed && !pilot) {
     if (skillsPath) skillsFor = ownSkills(app, managed, origin, skillsPath);
     management(app, managed, origin);
+    if (bridge) m365Setup(app, managed, origin);
     discovery(app, managed, origin, links);
   }
   app.get("/portal/setup", (req, res) => {
@@ -320,7 +343,7 @@ export function application({
           skillsFor(req.service.id),
         );
       const server = new Server(
-        { name: "Relay", version: "0.5.0" },
+        { name: "Relay", version: "0.7.0" },
         { capabilities: { tools: {} } },
       );
       async function run(params) {

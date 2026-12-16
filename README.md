@@ -1,5 +1,7 @@
 # Relay
 
+**Neuinstallation unter Linux** · Im Projektverzeichnis `sh install.sh` starten. [Installationsassistent und Voraussetzungen](INSTALLATION.md)
+
 Relay verbindet Open WebUI mit MCP-Servern. Jeder Dienst erhält eine eigene Adresse wie `/mcp/atlassian` oder `/mcp/wissen`. Die Administration legt die erlaubten Werkzeuge fest. Wer im Chat einen OAuth-Dienst nutzt, meldet sich mit dem eigenen Konto beim Anbieter an.
 
 [Installation und erster Chat](SCHNELLSTART.md) · [Betrieb und Sicherheit](BETRIEB.md) · [Backup und Wiederherstellung](BACKUP.md) · [Abnahme](#abnahme)
@@ -7,6 +9,22 @@ Relay verbindet Open WebUI mit MCP-Servern. Jeder Dienst erhält eine eigene Adr
 ![Relay-Administration mit Dienstadressen und der Nutzungsstatistik](docs/images/uebersicht.png)
 
 *Die Screenshots stammen aus einer lokalen Relay-Instanz mit Beispieldaten. Sie enthalten keine produktiven Verbindungen.*
+
+## Microsoft 365 ab 0.7.0
+
+Im Direktbetrieb unter **Server anlegen → Microsoft 365 über AI Employee einrichten** die öffentliche HTTPS-Basisadresse eingeben. Relay prüft die OAuth-Metadaten und registriert einen eigenen öffentlichen Client mit PKCE. Die Vorlage schaltet fünf Lesewerkzeuge für Mail, Kalender und persönliche Teams-Chats frei. Bereits angelegte Dienste bleiben unverändert.
+
+[Einrichtung, Berechtigungen und Chat-Test](M365.md)
+
+## Betrieb ab 0.6.0
+
+Unter **Administration → Betrieb** stehen der Sicherungsstatus, die Clientregistrierung, aktive MCP-Sitzungen im Direktbetrieb und die letzten Änderungen an der Konfiguration. Zum Widerruf anhand von Dienst, Kurzkennung und Startzeit die Sitzung prüfen und die Aktion bestätigen. Eine Person kann mehrere Sitzungen besitzen.
+
+![Betriebsansicht mit Beispielsitzungen und Adminprotokoll](docs/images/betrieb.png)
+
+- [Persönliche Admin-Anmeldung über OIDC](OIDC.md) nutzt eine explizite Liste erlaubter Konten. Die optionale Notfall-PIN erteilt volle Verwaltungsrechte.
+- [Automatische Sicherungen](BACKUP.md) erfordern ein getrenntes Zielverzeichnis und einen eigenen Schlüssel. Sie sind standardmäßig aus.
+- [Überwachung und Widerruf](BETRIEB.md#betriebsansicht-und-widerruf) beschreibt die Prüfungen beim Start und die Grenzen der Protokollierung.
 
 ## Was ist nachgewiesen?
 
@@ -32,7 +50,7 @@ Der enthaltene [Jira-Leseskill](jira-skill.md) stammt aus Relay. Er beschreibt d
 
 | Aufgabe | Zugang |
 | --- | --- |
-| Server und Werkzeugrechte verwalten, Statistik ansehen | Admin-PIN in Relay |
+| Server und Werkzeugrechte verwalten, Statistik ansehen | Persönliches Admin-Konto oder aktivierte Admin-PIN |
 | Im Chat ein eigenes Projekt lesen | Persönliche Freigabe des verbundenen Dienstes |
 | Einen öffentlichen Dienst nutzen | Bestätigung für den gewählten Dienst |
 | Eine bestehende Unternehmensanmeldung einbinden | Optionaler [Entra-Betrieb](#alternativer-betrieb-mit-entra) |
@@ -123,7 +141,7 @@ Die Anzeige aktualisiert sich alle 15 Sekunden. Bei dauerhafter Speicherung häl
 
 ## Backup und Wiederherstellung
 
-Die [Anleitung zur Offline-Sicherung](BACKUP.md) beschreibt die Befehle für Sicherung, Prüfung und Wiederherstellung. Dazu die lokale Instanz geordnet stoppen. Das verschlüsselte Archiv enthält die vorhandenen Dateien für Dienste, Erscheinungsbild, Statistik und lokalen OAuth-Zustand. Schlüssel, externe Konfiguration und eine gegebenenfalls verwendete PostgreSQL-Datenbank getrennt sichern.
+Die [Anleitung zur Sicherung](BACKUP.md) beschreibt die Befehle für Sicherung, Prüfung und Wiederherstellung. Dazu die lokale Instanz geordnet stoppen. Das verschlüsselte Archiv enthält die vorhandenen Dateien für Dienste, Erscheinungsbild, Statistik und lokalen OAuth-Zustand. Schlüssel, externe Konfiguration und eine gegebenenfalls verwendete PostgreSQL-Datenbank getrennt sichern.
 
 Für einen Wiederherstellungstest ein neues Verzeichnis verwenden. Den ursprünglichen Datenbestand behalten. Vor der Freigabe den Stand von Berechtigungen und Widerrufen abgleichen und einen persönlichen Lesezugriff prüfen.
 

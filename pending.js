@@ -1,3 +1,5 @@
+import { oidcConfig } from "./admin-oidc.js";
+import { startBackups } from "./backup-scheduler.js";
 import { bridge } from "./bridge.js";
 import { application } from "./app.js";
 import { publicOrigin } from "./origin.js";
@@ -41,7 +43,15 @@ const broker = process.env.WEBUI_REDIRECT_URI
         ),
     })
   : null;
+const oidc = oidcConfig(process.env);
+if (!oidc && !process.env.ADMIN_PIN)
+  throw Error("Admin-Anmeldung konfigurieren");
+const backups = startBackups(process.env, "/data");
 const app = application({
+  oidc,
+  backups,
+  auditPath: "/data/admin-audit.json",
+  registrationOpen: process.env.RELAY_REGISTRATION_OPEN === "true",
   skillsPath: "/data/skills.json",
   statsPath: "/data/usage.json",
   bridge: broker,
@@ -54,4 +64,9 @@ const app = application({
   rovo: { path: "/oauth/callback" },
   managed,
 });
-app.listen(3000, "0.0.0.0");
+const server = app.listen(3000, "0.0.0.0");
+process.once("SIGTERM", async () => {
+  const stopped = new Promise((resolve) => server.close(resolve));
+  await Promise.all([stopped, backups.stop()]);
+  broker?.close();
+});

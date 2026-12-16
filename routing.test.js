@@ -1,3 +1,4 @@
+import { openVault } from "./vault.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { application } from "./app.js";
@@ -143,6 +144,8 @@ async function setup(t, scope, lifetime = 100) {
     path,
     provider,
     req,
+    sessions: () => b.listSessions(),
+    revoke: (id) => b.revokeSession(id),
     verify: (...args) => b.verify(...args),
     refreshes: () => refreshes,
   };
@@ -241,4 +244,73 @@ test("Anbietererneuerung deckt die nächste Relay-Laufzeit ab, langlebige Tokens
     assert.equal(r.status, 200);
     assert.equal(x.refreshes(), expected);
   }
+});
+test("Sitzungen migrieren, Rotation überstehen und einzeln widerrufen", async (t) => {
+  const x = await setup(t);
+  const { client_id } = await (await x.register("atlassian")).json();
+  const first = await x.auth("atlassian", client_id);
+  const second = await x.auth("atlassian", client_id);
+  const file = x.path + "/oauth.sqlite";
+  // Alte verschlüsselte Einträge, bei einem ist nur noch der Refresh gültig.
+  const v = openVault(file, key, origin);
+  for (const grant of [first, second]) {
+    for (const kind of ["access", "refresh"]) {
+      const k = createHash("sha256")
+        .update(grant[kind + "_token"])
+        .digest("base64url");
+      const record = v.get(kind, k);
+      delete record.sessionId;
+      delete record.created;
+      if (grant === first && kind === "access") v.remove(kind, k);
+      else
+        v.set(
+          kind,
+          k,
+          record,
+          kind === "access" ? record.expiry : record.deadline,
+        );
+    }
+  }
+  v.close();
+  await x.run();
+  await x.verify(second.access_token, "atlassian");
+  const sessions = x.sessions();
+  assert.equal(sessions.length, 2);
+  assert.notEqual(sessions[0].id, sessions[1].id);
+  for (const row of sessions) {
+    assert.deepEqual(Object.keys(row).sort(), [
+      "created",
+      "expires",
+      "id",
+      "service",
+      "write",
+    ]);
+    assert.ok(row.created <= Date.now() && row.expires > Date.now());
+    assert.ok(!readFileSync(file).includes(row.id));
+  }
+  await x.run();
+  assert.deepEqual(x.sessions(), sessions);
+  const refresh = (g) =>
+    x.token({
+      grant_type: "refresh_token",
+      client_id,
+      refresh_token: g.refresh_token,
+    });
+  const rotated = await (await refresh(first)).json();
+  await x.verify(rotated.access_token, "atlassian");
+  assert.deepEqual(x.sessions(), sessions);
+  assert.equal(x.revoke(sessions[0].id), true);
+  assert.equal(x.revoke(sessions[0].id), false);
+  assert.equal(x.sessions().length, 1);
+  const results = await Promise.all(
+    [rotated, second].map(async (g) => {
+      const valid = await x.verify(g.access_token, "atlassian").then(
+        () => true,
+        () => false,
+      );
+      assert.equal((await refresh(g)).ok, valid);
+      return valid;
+    }),
+  );
+  assert.equal(results.filter(Boolean).length, 1);
 });

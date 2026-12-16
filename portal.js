@@ -29,6 +29,7 @@ export function portal(
     adminPin,
     bridgeEnabled,
     setupOnly,
+    oidcLogin,
     statsPath,
   },
 ) {
@@ -86,7 +87,7 @@ export function portal(
       catalogs: new Map(),
     });
     res.cookie(key, token, { ...opts, maxAge: ttl });
-    if (identity.pinAdmin) return res.sendStatus(204);
+    if (identity.pinAdmin && !identity.oidcAdmin) return res.sendStatus(204);
     res.redirect(303, "/");
   }
   app.get("/icons.js", (_, res) =>
@@ -112,7 +113,13 @@ export function portal(
   const digest = (value) => createHash("sha256").update(value).digest();
   const expected = adminPin ? digest(adminPin) : null;
   app.get("/mode", (_, res) =>
-    res.json({ pilot, pinLogin: !!expected, setupOnly, bridgeEnabled }),
+    res.json({
+      pilot,
+      oidcLogin: !!oidcLogin,
+      pinLogin: !!expected,
+      setupOnly,
+      bridgeEnabled,
+    }),
   );
   if (expected)
     app.post(
@@ -159,6 +166,8 @@ export function portal(
       ![
         "/status",
         "/setup",
+        "/operations",
+        "/operations/revoke",
         "/design/scan",
         "/design/save",
         "/logout",
@@ -352,7 +361,13 @@ export function portal(
     res.clearCookie(key, opts);
     res.sendStatus(204);
   });
-  return { login, record, authFailure, flushStats: stats.flush };
+  return {
+    login,
+    stats: stats.snapshot,
+    record,
+    authFailure,
+    flushStats: stats.flush,
+  };
 }
 function inspectResult(result, visit) {
   const stack = [result.structuredContent];

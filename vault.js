@@ -24,6 +24,15 @@ export function openVault(path, keyText, origin) {
   const remove = db.prepare("DELETE FROM records WHERE kind=? AND k=?");
   const prune = db.prepare("DELETE FROM records WHERE until<=?");
   const total = db.prepare("SELECT COUNT(*) AS n FROM records WHERE kind=?");
+  const keys = db.prepare(
+    "SELECT k,until FROM records WHERE kind=? AND until>?",
+  );
+  function entries(kind) {
+    return keys.all(kind, Date.now()).flatMap(({ k, until }) => {
+      const value = get(kind, k);
+      return value ? [{ k, until, value }] : [];
+    });
+  }
   function get(kind, k) {
     if (typeof k !== "string") return;
     const row = find.get(kind, k);
@@ -67,6 +76,7 @@ export function openVault(path, keyText, origin) {
   return {
     get,
     set,
+    entries,
     transaction,
     remove: (kind, k) => remove.run(kind, k),
     clean: () => prune.run(Date.now()),
