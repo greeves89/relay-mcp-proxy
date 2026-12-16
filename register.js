@@ -1,4 +1,4 @@
-import {publicOrigin} from "./origin.js";
+import { publicOrigin } from "./origin.js";
 // Einmalige Registrierung nach Freigabe. Die Antwort bleibt in einer lokalen Datei.
 import { open } from "node:fs/promises";
 const app = new URL(publicOrigin());
@@ -40,22 +40,25 @@ try {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      client_name: "Read Gateway",
+      client_name: "Relay",
       redirect_uris: [app.origin + "/oauth/callback"],
       response_types: ["code"],
       grant_types: ["authorization_code", "refresh_token"],
-      token_endpoint_auth_method: "none",
+      token_endpoint_auth_method: "client_secret_post",
     }),
   });
   if (
     !reg.client_id ||
-    reg.client_secret ||
+    !reg.client_secret ||
+    reg.redirect_uris?.length !== 1 ||
+    reg.redirect_uris[0] !== app.origin + "/oauth/callback" ||
     (reg.token_endpoint_auth_method &&
-      reg.token_endpoint_auth_method !== "none")
+      reg.token_endpoint_auth_method !== "client_secret_post")
   )
-    throw Error("Öffentlicher PKCE-Client erforderlich");
+    throw Error("Client oder Rückruf weicht von der Anforderung ab");
   const values = {
     ROVO_ID: reg.client_id,
+    ROVO_SECRET: reg.client_secret,
     ROVO_AUTHORIZE: info.authorization_endpoint,
     ROVO_TOKEN: info.token_endpoint,
   };

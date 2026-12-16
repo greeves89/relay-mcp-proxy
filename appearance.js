@@ -6,7 +6,7 @@ import ipaddr from "ipaddr.js";
 import express from "express";
 import { rateLimit } from "express-rate-limit";
 
-const defaults = { accent: "#bec323", font: "Torus-Regular" };
+export const defaults = { accent: "#bec323", font: "Torus-Regular" };
 const fontName = /^[\p{L}\d][\p{L}\d ._-]{0,62}$/u;
 export function validate({ accent, font }) {
   if (

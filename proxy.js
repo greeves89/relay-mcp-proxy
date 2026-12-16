@@ -73,7 +73,14 @@ export async function dispatch(client, allowed, params) {
   throw Error("Zu viele Ergebnisse");
 }
 
-export async function forward(url, token, allowed, params, kind = "http") {
+export async function forward(
+  url,
+  token,
+  allowed,
+  params,
+  kind = "http",
+  dispatcher,
+) {
   const client = new Client({ name: "relay", version: "0.2.0" });
   const request = (target, init = {}) => {
     if (new URL(target).origin !== url.origin)
@@ -82,6 +89,7 @@ export async function forward(url, token, allowed, params, kind = "http") {
     if (token) headers.set("Authorization", "Bearer " + token);
     return fetch(target, {
       ...init,
+      dispatcher,
       headers,
       redirect: "error",
       signal: AbortSignal.any([

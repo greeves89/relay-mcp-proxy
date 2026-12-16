@@ -69,7 +69,11 @@ function paint() {
   $("login").hidden = !!data;
   $("desk").hidden = $("logout").hidden = !data;
   $("setup").hidden = $("design").hidden = !data?.admin;
+  $("metrics").hidden = !data?.admin;
   if (!data?.admin) {
+    $("newServer").close();
+    $("serverList").replaceChildren();
+    $("serverForm").reset();
     $("guide").close();
     $("instructions").replaceChildren();
     $("target").replaceChildren();
@@ -81,6 +85,12 @@ function paint() {
     $("chart").replaceChildren();
     return;
   }
+  $("adminPanel").hidden = !data.admin;
+  $("personal").hidden = !!data.pinAdmin;
+  $("accountLabel").textContent = data.pinAdmin ? "RELAY" : "MEIN KONTO";
+  $("deskTitle").textContent = data.pinAdmin ? "Administration" : "Übersicht";
+  if (data.admin) paintAdmin();
+  if (data.pinAdmin) return;
   $("services").replaceChildren(
     ...data.services.map((s) => {
       const button = item("button", s.label);
@@ -247,13 +257,32 @@ async function init() {
   try {
     theme = await (await fetch("/theme")).json();
     apply(document.documentElement, theme);
-    pilot = (await (await fetch("/mode")).json()).pilot;
+    const mode = await (await fetch("/mode")).json();
+    pilot = mode.pilot;
+    $("pinForm").hidden = !mode.pinLogin;
+    $("signin").hidden = !!mode.setupOnly;
+    if (mode.setupOnly) {
+      document.querySelector(".pill").textContent = mode.bridgeEnabled
+        ? "Atlassian · OAuth"
+        : "Einrichtungsmodus";
+      $("welcome").textContent = "Administration";
+      $("introText").textContent = mode.pinLogin
+        ? "Verwalte MCP-Server und passe das Erscheinungsbild von Relay an."
+        : "Die Anmeldung wird eingerichtet.";
+      $("accessHint").textContent = mode.bridgeEnabled
+        ? "Persönliche Anmeldung über Atlassian"
+        : "Persönliche Zugänge noch gesperrt";
+    }
     $("signin").textContent = pilot
       ? "Mit Atlassian anmelden"
       : "Mit Microsoft anmelden";
     $("hint").textContent = pilot
       ? "Einzeltest · Die Verbindung endet mit deiner Sitzung."
       : "Die Sitzung endet nach 30 Minuten.";
+    if (mode.setupOnly)
+      $("hint").textContent = mode.bridgeEnabled
+        ? "Atlassian im Chat über OAuth 2.1 verbinden. Die PIN ist nur für die Administration."
+        : "MCP-Aufrufe bleiben bis zur Einrichtung der Benutzeranmeldung gesperrt.";
     await refresh();
     setInterval(() => {
       if (data && !document.hidden) refresh();
@@ -350,6 +379,7 @@ async function post(path, values) {
         401: "Bitte erneut anmelden.",
         403: "Keine Berechtigung.",
         400: "Bitte überprüfe deine Eingaben.",
+        409: "Diese Kennung ist bereits vergeben.",
         422: "Keine Gestaltung erkannt. Öffentliche HTTPS-Website prüfen oder Werte selbst setzen.",
         429: "Zu viele Versuche. Bitte warte eine Minute.",
       }[r.status] || "Anfrage fehlgeschlagen.",
@@ -485,6 +515,38 @@ function renderGuide(g, d) {
         "Den exakten Rückruf beim OAuth-Anbieter registrieren. Die App muss den Authorization-Code-Flow mit PKCE unterstützen.",
       );
   }
+  if (g.bridgeEnabled && d.id === "atlassian") {
+    const rights = section("Zugriff · Lesen und Suchen", true);
+    text(
+      rights,
+      "Schreiben ist deaktiviert. Es werden keine Schreibrechte angefordert.",
+    );
+    for (const [role, names] of Object.entries(d.grants)) {
+      rights.append(item("b", role));
+      text(rights, names.join(", "));
+    }
+    text(
+      out,
+      "Open WebUI → Integrationen → Werkzeuge → MCP (Streamable HTTP). Die konfigurierte Verbindungs-ID verwenden, OAuth 2.1 wählen, Client registrieren und speichern. Im Chat unter + das Werkzeug aktivieren und bei Atlassian anmelden. Erneute Anmeldung nach spätestens 30 Minuten. Nach einem Neustart den Client erneut registrieren.",
+    );
+    return;
+  }
+  if (g.setupOnly) {
+    text(
+      out,
+      "Die Route ist vorbereitet. Die persönliche Anmeldung und die Weiterleitung sind noch gesperrt.",
+    );
+    const web = section("Open WebUI einrichten", true);
+    text(
+      web,
+      "Einstellungen → Integrationen → Werkzeuge → Konnektoren → Verbindung hinzufügen → MCP (Streamable HTTP). Die Server-URL oben eintragen. Die Admin-PIN bleibt ausschließlich in Relay. Die Verbindung erst nach Einrichtung der Benutzeranmeldung aktivieren.",
+    );
+    for (const [role, names] of Object.entries(d.grants)) {
+      web.append(item("b", role));
+      text(web, names.join(", "));
+    }
+    return;
+  }
   const auth = section("1 · Zugriff und Rollen", true);
   text(
     auth,
@@ -585,7 +647,7 @@ function renderGuide(g, d) {
   const more = section("Betrieb und Grenzen");
   text(
     more,
-    "Weitere Dienste über die Datei RELAY_CONFIG auf dem Server hinterlegen und Relay neu starten. Zieladresse, Rollen und Werkzeugnamen werden dort gepflegt. Der gewählte Dienst nutzt " +
+    "Weitere Dienste unter Server anlegen hinzufügen. Server aus RELAY_CONFIG werden in der Konfigurationsdatei gepflegt. Der gewählte Dienst nutzt " +
       (d.transport === "sse" ? "SSE" : "Streamable HTTP") +
       ". Relay vermittelt Werkzeuglisten und Aufrufe. Lokale stdio-Prozesse, Prompts und Ressourcen werden nicht vermittelt.",
   );
@@ -594,3 +656,155 @@ function renderGuide(g, d) {
     "Das Erscheinungsbild gilt für alle. Der persönliche Verlauf zeigt bis zu 100 eigene Vorgänge der letzten 24 Stunden und wird beim Neustart geleert.",
   );
 }
+$("pinForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const pin = $("adminPin").value;
+  $("adminPin").value = "";
+  const btn = e.target.querySelector("button");
+  btn.disabled = true;
+  try {
+    const r = await fetch("/admin/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pin }),
+    });
+    if (!r.ok)
+      throw Error(
+        r.status === 429
+          ? "Bitte warte eine Minute."
+          : "Anmeldung fehlgeschlagen.",
+      );
+    $("pinError").textContent = "";
+    await refresh();
+  } catch (err) {
+    $("pinError").textContent = err.message;
+  } finally {
+    btn.disabled = false;
+  }
+};
+function paintAdmin() {
+  $("since").textContent =
+    "Seit " + new Date(data.since).toLocaleString("de-DE");
+  for (const key of ["calls", "lists", "errors"])
+    $(key).textContent = data.usage.reduce((a, b) => a + b[key], 0);
+  $("byService").replaceChildren(
+    ...data.usage.map((s) =>
+      item(
+        "div",
+        (data.directory.find((x) => x.id === s.service)?.label || s.service) +
+          " · " +
+          s.calls +
+          " Aufrufe · " +
+          s.lists +
+          " Katalogabrufe · " +
+          s.errors +
+          " Fehler/Ablehnungen · Ø " +
+          Math.round(s.ms / (s.calls + s.lists)) +
+          " ms",
+        "serverRow",
+      ),
+    ),
+  );
+
+  $("serverHint").textContent = data.bridgeEnabled
+    ? "Atlassian über OAuth aktiv · Weitere Dienste sind im Einrichtungsmodus."
+    : data.setupOnly
+      ? "Einrichtungsmodus · Die persönliche Anmeldung und MCP-Aufrufe sind noch gesperrt."
+      : "Wähle einen Dienst für die Einrichtung im Client.";
+  $("addServer").hidden = !data.canManage;
+  $("setup").disabled = !data.directory.some((s) => s.enabled);
+  $("serverList").replaceChildren(
+    ...data.directory.map((s) => {
+      const row = item("div", "", "serverRow"),
+        info = item("div", "");
+      info.append(
+        item("b", s.label),
+        item("div", data.origin + "/mcp/" + s.id, "note"),
+      );
+      row.append(info);
+      if (s.enabled) {
+        const b = item("button", "Einrichten");
+        b.onclick = () => {
+          selected = s.id;
+          $("setup").click();
+        };
+        row.append(b);
+      } else row.append(item("span", "Inaktiv", "note"));
+      if (s.managed) {
+        const toggle = item(
+          "button",
+          s.enabled ? "Deaktivieren" : "Aktivieren",
+        );
+        toggle.onclick = async () => {
+          toggle.disabled = true;
+          try {
+            await post("services/" + s.id + "/state", { enabled: !s.enabled });
+            message();
+            await refresh();
+          } catch (e) {
+            message(e.message);
+          } finally {
+            toggle.disabled = false;
+          }
+        };
+        row.append(toggle);
+      }
+      return row;
+    }),
+  );
+}
+function previewServer() {
+  const id = $("serverId").value || "…",
+    oauth = $("auth").value === "oauth";
+  $("routePreview").textContent = data.origin + "/mcp/" + id;
+  $("cbPreview").textContent =
+    "Rückruf beim Anbieter · " + data.origin + "/oauth/" + id + "/callback";
+  $("oauthFields").hidden = !oauth;
+  for (const el of $("oauthFields").querySelectorAll("input")) {
+    el.disabled = !oauth;
+    el.required = oauth && el.id !== "resource";
+  }
+}
+$("serverId").oninput = $("auth").onchange = previewServer;
+$("addServer").onclick = () => {
+  $("serverForm").reset();
+  $("serverError").textContent = "";
+  previewServer();
+  $("newServer").showModal();
+};
+$("cancelServer").onclick = () => $("newServer").close();
+$("serverForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const v = (id) => $(id).value.trim();
+  const d = {
+    id: v("serverId"),
+    label: v("serverLabel"),
+    transport: v("transport"),
+    auth: v("auth"),
+    url: v("upstream"),
+    role: v("role"),
+    tools: v("toolNames")
+      .split(/[,\s]+/)
+      .filter(Boolean),
+  };
+  if (d.auth === "oauth")
+    d.oauth = {
+      authorize: v("authUrl"),
+      token: v("tokenUrl"),
+      scope: v("scope"),
+      clientId: v("clientId"),
+      resource: v("resource"),
+    };
+  $("saveServer").disabled = true;
+  try {
+    const r = await post("services", d);
+    $("newServer").close();
+    message("Server gespeichert · " + r.endpoint);
+    selected = d.id;
+    await refresh();
+  } catch (err) {
+    $("serverError").textContent = err.message;
+  } finally {
+    $("saveServer").disabled = false;
+  }
+};

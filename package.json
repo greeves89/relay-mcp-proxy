@@ -17,7 +17,8 @@
     "lucide": "^0.468.0",
     "parse5": "^7.3.0",
     "pg": "^8.23.1",
-    "postcss": "^8.5.35"
+    "postcss": "^8.5.35",
+    "undici": "^7.30.5"
   },
   "type": "module",
   "engines": {

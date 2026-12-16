@@ -26,12 +26,26 @@
       <section id="login" hidden>
         <div class="intro">
           <small>MCP &nbsp; / &nbsp; GATEWAY</small>
-          <h1>Deine Dienste.<br />Ein Zugang.</h1>
-          <p>
+          <h1 id="welcome">Deine Dienste.<br />Ein Zugang.</h1>
+          <p id="introText">
             Prüfe deine Verbindung, sieh verfügbare Werkzeuge und verfolge,
             welche Anfragen über dein Konto laufen.
           </p>
           <a class="primary" id="signin" href="/login">Anmelden</a>
+          <form id="pinForm" hidden>
+            <label for="adminPin">Admin-PIN</label>
+            <div class="field">
+              <input
+                type="password"
+                id="adminPin"
+                inputmode="numeric"
+                autocomplete="current-password"
+                maxlength="32"
+                required
+              /><button class="primary">Anmelden</button>
+            </div>
+            <p role="status" id="pinError"></p>
+          </form>
           <p class="note" id="hint"></p>
         </div>
         <div class="map" aria-hidden="true">
@@ -49,15 +63,16 @@
           <div class="node left"><i data-lucide="book-open"></i>Wissen</div>
           <div class="node end"><i data-lucide="layers"></i>Projekte</div>
           <div class="footline">
-            <i data-lucide="lock-keyhole"></i> Persönliche Anmeldung über OAuth
+            <i data-lucide="lock-keyhole"></i>
+            <span id="accessHint">Persönliche Anmeldung über OAuth</span>
           </div>
         </div>
       </section>
       <section id="desk" hidden>
         <div class="row heading">
           <div>
-            <small>MEIN KONTO</small>
-            <h1>Übersicht</h1>
+            <small id="accountLabel">MEIN KONTO</small>
+            <h1 id="deskTitle">Übersicht</h1>
           </div>
           <div class="right">
             <button id="setup" hidden>
@@ -70,85 +85,193 @@
             </button>
           </div>
         </div>
-        <div id="services"></div>
-        <div class="grid">
-          <article class="connection">
-            <div class="row">
-              <i data-lucide="waypoints"></i><span id="badge"></span>
-            </div>
-            <h2 id="service"></h2>
-            <form hidden id="tokenForm">
-              <input
-                type="password"
-                id="token"
-                autocomplete="off"
-                required
-                placeholder="Persönliches Token"
-                aria-label="Persönliches Token"
-              /><button>Für 24 h speichern</button>
-            </form>
-            <p id="detail"></p>
-            <button id="check">Verbindung prüfen</button
-            ><a id="link" hidden class="primary" href="/connect"
-              >Konto verbinden</a
-            >
-          </article>
-          <article class="summary">
-            <div class="row">
-              <h2>Aktivität</h2>
-              <span class="note">Letzte 24 Stunden</span>
-            </div>
-            <div class="stats">
-              <div><strong id="total"></strong>Vorgänge</div>
-              <div><strong id="success"></strong>Erfolgreich</div>
-              <div><strong id="failed"></strong>Fehler</div>
-            </div>
-            <div class="chart" id="chart"></div>
-            <div class="row note">
-              <span>−24 h</span><span>−12 h</span><span>Jetzt</span>
-            </div>
-          </article>
-        </div>
-        <div class="tests" hidden id="tests">
-          <div>
-            <b>Lesetest</b>
-            <div class="note">
-              Pro Test höchstens einen Eintrag anfordern. Inhalte bleiben
-              ausgeblendet.
-            </div>
+        <article id="adminPanel" hidden>
+          <div class="row">
+            <h2>MCP-Server</h2>
+            <button class="primary" id="addServer">
+              <i data-lucide="plus"></i> Server anlegen
+            </button>
           </div>
-          <div>
-            <button id="jira">Jira prüfen</button
-            ><span class="note" role="status" id="jiraStatus"></span>
-          </div>
-          <div>
-            <button id="confluence">Confluence prüfen</button
-            ><span class="note" role="status" id="confluenceStatus"></span>
-          </div>
-        </div>
-        <article class="log">
-          <div class="row controls">
-            <nav>
-              <button id="history" aria-pressed="true">Verlauf</button
-              ><button id="catalog" aria-pressed="false">Werkzeuge</button>
-            </nav>
-            <select aria-label="Verlauf filtern" id="filter">
-              <option value="">Alle Ergebnisse</option>
-              <option value="ok">Erfolgreich</option>
-              <option value="Fehler">Fehler</option>
-              <option value="abgelehnt">Abgelehnt</option>
-            </select>
-          </div>
-          <div id="items"></div>
+          <p id="serverHint" class="note"></p>
+          <div id="serverList"></div>
         </article>
-        <div class="row bottom">
-          <span id="retention"></span
-          ><button hidden id="copy">
-            <i data-lucide="copy"></i>MCP-Adresse kopieren
-          </button>
+        <article id="metrics" hidden>
+          <div class="row">
+            <h2>Nutzungsstatistik</h2>
+            <span id="since" class="note"></span>
+          </div>
+          <div class="stats">
+            <div><strong id="calls"></strong>Werkzeugaufrufe</div>
+            <div><strong id="lists"></strong>Katalogabrufe</div>
+            <div><strong id="errors"></strong>Fehler oder abgelehnt</div>
+          </div>
+          <div id="byService"></div>
+          <p class="note">
+            Nur MCP-Anfragen seit dem letzten Start. Fehler sind in den Aufrufen
+            enthalten. Aktualisierung alle 15 Sekunden.
+          </p>
+        </article>
+        <div id="personal">
+          <div id="services"></div>
+          <div class="grid">
+            <article class="connection">
+              <div class="row">
+                <i data-lucide="waypoints"></i><span id="badge"></span>
+              </div>
+              <h2 id="service"></h2>
+              <form hidden id="tokenForm">
+                <input
+                  type="password"
+                  id="token"
+                  autocomplete="off"
+                  required
+                  placeholder="Persönliches Token"
+                  aria-label="Persönliches Token"
+                /><button>Für 24 h speichern</button>
+              </form>
+              <p id="detail"></p>
+              <button id="check">Verbindung prüfen</button
+              ><a id="link" hidden class="primary" href="/connect"
+                >Konto verbinden</a
+              >
+            </article>
+            <article class="summary">
+              <div class="row">
+                <h2>Aktivität</h2>
+                <span class="note">Letzte 24 Stunden</span>
+              </div>
+              <div class="stats">
+                <div><strong id="total"></strong>Vorgänge</div>
+                <div><strong id="success"></strong>Erfolgreich</div>
+                <div><strong id="failed"></strong>Fehler</div>
+              </div>
+              <div class="chart" id="chart"></div>
+              <div class="row note">
+                <span>−24 h</span><span>−12 h</span><span>Jetzt</span>
+              </div>
+            </article>
+          </div>
+          <div class="tests" hidden id="tests">
+            <div>
+              <b>Lesetest</b>
+              <div class="note">
+                Pro Test höchstens einen Eintrag anfordern. Inhalte bleiben
+                ausgeblendet.
+              </div>
+            </div>
+            <div>
+              <button id="jira">Jira prüfen</button
+              ><span class="note" role="status" id="jiraStatus"></span>
+            </div>
+            <div>
+              <button id="confluence">Confluence prüfen</button
+              ><span class="note" role="status" id="confluenceStatus"></span>
+            </div>
+          </div>
+          <article class="log">
+            <div class="row controls">
+              <nav>
+                <button id="history" aria-pressed="true">Verlauf</button
+                ><button id="catalog" aria-pressed="false">Werkzeuge</button>
+              </nav>
+              <select aria-label="Verlauf filtern" id="filter">
+                <option value="">Alle Ergebnisse</option>
+                <option value="ok">Erfolgreich</option>
+                <option value="Fehler">Fehler</option>
+                <option value="abgelehnt">Abgelehnt</option>
+              </select>
+            </div>
+            <div id="items"></div>
+          </article>
+          <div class="row bottom">
+            <span id="retention"></span
+            ><button hidden id="copy">
+              <i data-lucide="copy"></i>MCP-Adresse kopieren
+            </button>
+          </div>
         </div>
       </section>
     </main>
+    <dialog id="newServer" aria-labelledby="createTitle">
+      <div class="row">
+        <h2 id="createTitle">MCP-Server anlegen</h2>
+        <button id="cancelServer" aria-label="Schließen">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <form id="serverForm">
+        <label for="serverLabel">Name</label
+        ><input
+          id="serverLabel"
+          required
+          maxlength="80"
+          placeholder="Dokumentation"
+        />
+        <label for="serverId">Kennung</label
+        ><input
+          id="serverId"
+          required
+          maxlength="41"
+          pattern="[a-z][a-z0-9\-]{0,40}"
+          placeholder="wissen"
+        />
+        <p class="note" id="routePreview"></p>
+        <label for="upstream">Zieladresse des MCP-Servers</label
+        ><input
+          type="url"
+          required
+          id="upstream"
+          placeholder="https://docs.example.com/mcp"
+        />
+        <p class="note">
+          Öffentliche HTTPS-Adresse ohne Zugangsdaten oder Abfrageparameter.
+        </p>
+        <div class="pair">
+          <div>
+            <label for="transport">Transport</label
+            ><select id="transport">
+              <option value="http">Streamable HTTP</option>
+              <option value="sse">SSE</option>
+            </select>
+          </div>
+          <div>
+            <label for="auth">Anmeldung am Ziel</label
+            ><select id="auth">
+              <option value="none">Öffentlich</option>
+              <option value="bearer">Persönliches Token</option>
+              <option value="oauth">OAuth mit PKCE</option>
+            </select>
+          </div>
+        </div>
+        <div id="oauthFields" hidden>
+          <p id="cbPreview" class="note"></p>
+          <label for="authUrl">Autorisierungsadresse</label
+          ><input type="url" id="authUrl" />
+          <label for="tokenUrl">Token-Endpunkt</label
+          ><input type="url" id="tokenUrl" />
+          <label for="clientId">Öffentliche Client-ID</label
+          ><input id="clientId" /> <label for="scope">Scopes</label
+          ><input id="scope" placeholder="read search" />
+          <label for="resource">Ressourcen-URL (optional)</label
+          ><input type="url" id="resource" />
+        </div>
+        <label for="role">Berechtigte Rolle</label
+        ><input id="role" required placeholder="Docs.Read" />
+        <label for="toolNames">Erlaubte Werkzeugnamen</label
+        ><textarea
+          id="toolNames"
+          rows="2"
+          required
+          placeholder="search, fetch"
+        ></textarea>
+        <p class="note">
+          Namen mit Komma trennen. Nur explizit freigegebene Werkzeuge werden
+          weitergeleitet.
+        </p>
+        <p role="status" id="serverError"></p>
+        <button class="primary" id="saveServer">Server speichern</button>
+      </form>
+    </dialog>
     <dialog id="guide" aria-labelledby="guideTitle">
       <div class="row">
         <h2 id="guideTitle">Dienst einrichten</h2>

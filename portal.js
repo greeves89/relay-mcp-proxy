@@ -1,6 +1,7 @@
 import express from "express";
 import { access } from "./services.js";
-import { randomBytes } from "node:crypto";
+import { rateLimit } from "express-rate-limit";
+import { randomBytes, timingSafeEqual, createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { permissions } from "./proxy.js";
 
@@ -15,11 +16,39 @@ const readCookie = (req) =>
 
 export function portal(
   app,
-  { origin, links, rovo, relay, pilot, audit, directory },
+  {
+    origin,
+    links,
+    rovo,
+    relay,
+    pilot,
+    audit,
+    directory,
+    managed,
+    adminPin,
+    bridgeEnabled,
+    setupOnly,
+  },
 ) {
   const sessions = new Map(),
     history = new Map();
+  const since = Date.now(),
+    usage = new Map();
   function record(id, tool, result, ms, source = "MCP", service = "atlassian") {
+    if (source === "MCP") {
+      const sum = usage.get(service) || {
+        service,
+        lists: 0,
+        calls: 0,
+        errors: 0,
+        ms: 0,
+      };
+      if (tool === "list") sum.lists++;
+      else sum.calls++;
+      if (result !== "ok") sum.errors++;
+      sum.ms += ms;
+      usage.set(service, sum);
+    }
     if (!history.has(id) && history.size >= 1000)
       history.delete(history.keys().next().value);
     const items = history.get(id) || [];
@@ -57,6 +86,7 @@ export function portal(
       catalogs: new Map(),
     });
     res.cookie(key, token, { ...opts, maxAge: ttl });
+    if (identity.pinAdmin) return res.sendStatus(204);
     res.redirect(303, "/");
   }
   app.get("/icons.js", (_, res) =>
@@ -71,17 +101,100 @@ export function portal(
       res.sendFile(fileURLToPath(new URL(name, import.meta.url))),
     );
   }
-  app.get("/mode", (_, res) => res.json({ pilot }));
+  if (adminPin && !/^[0-9]{12,32}$/.test(adminPin))
+    throw Error("ADMIN_PIN muss 12 bis 32 Ziffern enthalten");
+  const digest = (value) => createHash("sha256").update(value).digest();
+  const expected = adminPin ? digest(adminPin) : null;
+  app.get("/mode", (_, res) =>
+    res.json({ pilot, pinLogin: !!expected, setupOnly, bridgeEnabled }),
+  );
+  if (expected)
+    app.post(
+      "/admin/login",
+      (req, res, next) =>
+        req.headers.origin === origin && req.is("application/json")
+          ? next()
+          : res.sendStatus(403),
+      rateLimit({
+        windowMs: 60000,
+        limit: 5,
+        skipSuccessfulRequests: true,
+        keyGenerator: () => "admin",
+        legacyHeaders: false,
+        standardHeaders: true,
+      }),
+      express.json({ limit: "1kb" }),
+      (req, res) => {
+        const value = req.body?.pin;
+        if (
+          typeof value !== "string" ||
+          !timingSafeEqual(expected, digest(value))
+        )
+          return res.sendStatus(401);
+        login(req, res, {
+          id: randomBytes(32).toString("hex"),
+          roles: ["Relay.Admin"],
+          pinAdmin: true,
+        });
+      },
+    );
   app.use("/portal", (req, res, next) => {
     if (req.method !== "GET" && req.headers.origin !== origin)
       return res.sendStatus(403);
     expire();
     req.person = sessions.get(readCookie(req));
     if (!req.person) return res.sendStatus(401);
+    if (
+      req.person.pinAdmin &&
+      !req.path.startsWith("/services/") &&
+      req.path !== "/services" &&
+      ![
+        "/status",
+        "/setup",
+        "/design/scan",
+        "/design/save",
+        "/logout",
+      ].includes(req.path)
+    )
+      return res.sendStatus(403);
     next();
   });
   app.get("/portal/status", async (req, res) => {
     const { id, roles, until, catalogs } = req.person;
+    const admin = roles.includes("Relay.Admin");
+    const management = admin
+      ? {
+          origin,
+          since,
+          usage: [...usage.values()],
+          bridgeEnabled,
+          canManage: !!managed,
+          setupOnly,
+          directory: [
+            ...[...directory.values()]
+              .filter((d) => !managed?.records.has(d.id))
+              .map(({ label, id }) => ({ label, id, enabled: true })),
+            ...[...(managed?.records.values() || [])].map(
+              ({ label, id, enabled }) => ({
+                label,
+                id,
+                enabled,
+                managed: true,
+              }),
+            ),
+          ],
+        }
+      : {};
+    if (req.person.pinAdmin)
+      return res.json({
+        admin: true,
+        pinAdmin: true,
+        ...management,
+        until,
+        roles: [],
+        events: [],
+        services: [],
+      });
     const visible = Array.from(directory.values()).filter(
       (d) => d.allow(roles).size,
     );
@@ -102,6 +215,7 @@ export function portal(
     const first = services.find((s) => s.id === "atlassian") || services[0];
     res.json({
       ...first,
+      ...management,
       pilot,
       services,
       until,

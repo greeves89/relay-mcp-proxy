@@ -675,3 +675,74 @@ details p {
   white-space: nowrap;
   flex-shrink: 0;
 }
+#pinForm {
+  max-width: 415px;
+  margin-top: 18px;
+}
+#pinForm label {
+  font-weight: bold;
+  display: block;
+  margin-bottom: 8px;
+}
+#adminPin {
+  flex: 1;
+}
+#pinForm #pinError,
+#serverError {
+  color: #972d0c;
+  font-size: 14px;
+  margin: 6px 0;
+}
+#adminPanel {
+  margin-bottom: 24px;
+}
+#serverHint {
+  margin: 12px 0 20px;
+}
+.serverRow,
+.pair {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.serverRow {
+  border-top: 1px solid var(--line);
+  padding: 17px 0;
+}
+.serverRow > div,
+.pair > div {
+  flex: 1;
+  min-width: 145px;
+  overflow-wrap: anywhere;
+}
+#serverForm select,
+textarea {
+  width: 100%;
+  border: 1px solid #ccc;
+  padding: 10px;
+  border-radius: 8px;
+  font: inherit;
+}
+#newServer {
+  width: min(94vw, 590px);
+  overflow-wrap: anywhere;
+}
+#newServer p {
+  margin: 6px 0;
+}
+#newServer label {
+  margin-top: 11px;
+}
+@media (max-width: 600px) {
+  #adminPanel .row {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .serverRow > div {
+    flex-basis: 100%;
+  }
+  #welcome {
+    font-size: 34px;
+  }
+}

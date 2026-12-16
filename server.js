@@ -1,5 +1,6 @@
 import { publicOrigin } from "./origin.js";
 import { themeStore } from "./appearance.js";
+import { openDirectory } from "./directory.js";
 import { registry } from "./services.js";
 import { permissions } from "./proxy.js";
 import { readFileSync } from "node:fs";
@@ -31,11 +32,13 @@ const tenant = env("TENANT_ID"),
 const authority = https(env("IDENTITY_ORIGIN")).origin + "/" + tenant;
 const issuer = authority + "/v2.0";
 const keys = createRemoteJWKSet(new URL(authority + "/discovery/v2.0/keys"));
-const services = registry(
-  process.env.RELAY_CONFIG
-    ? JSON.parse(readFileSync(process.env.RELAY_CONFIG, "utf8"))
-    : [],
-);
+const definitions = process.env.RELAY_CONFIG
+  ? JSON.parse(readFileSync(process.env.RELAY_CONFIG, "utf8"))
+  : [];
+const managed = process.env.RELAY_SERVICES_FILE
+  ? await openDirectory(process.env.RELAY_SERVICES_FILE, definitions, origin)
+  : null;
+const services = managed?.directory ?? registry(definitions);
 const verify = verifier({
   tenant,
   issuer,
@@ -95,7 +98,8 @@ if (process.env.ROVO_MCP) {
     resource.href,
   );
 }
-if (!rovo && !services.size) throw Error("Kein Dienst konfiguriert");
+if (!rovo && !services.size && !managed)
+  throw Error("Kein Dienst konfiguriert");
 const db = new pg.Pool({
   connectionString: env("DATABASE_URL"),
   connectionTimeoutMillis: 5000,
@@ -103,6 +107,8 @@ const db = new pg.Pool({
 db.on("error", () => console.error("Datenbankverbindung unterbrochen"));
 const links = await store(db, Buffer.from(env("VAULT_KEY"), "base64"));
 const app = application({
+  managed,
+  adminPin: process.env.ADMIN_PIN,
   origin,
   issuer,
   verify,

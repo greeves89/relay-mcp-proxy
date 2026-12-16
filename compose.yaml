@@ -1,0 +1,17 @@
+services:
+  relay:
+    build: .
+    command: ["node", "${RELAY_ENTRYPOINT:-pending.js}"]
+    env_file: .env
+    environment:
+      ADMIN_PIN: ${ADMIN_PIN:?ADMIN_PIN fehlt}
+      PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?PUBLIC_ORIGIN fehlt}
+      NODE_ENV: production
+      RELAY_SERVICES_FILE: /data/services.json
+      BIND_ADDRESS: 0.0.0.0
+    read_only: true
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    volumes: ["./relay-data:/data"]
+    ports: ["127.0.0.1:17321:3000"]
+    restart: unless-stopped

@@ -1,3 +1,4 @@
+import { management } from "./directory.js";
 import { portal } from "./portal.js";
 import express from "express";
 import { rateLimit } from "express-rate-limit";
@@ -28,8 +29,12 @@ export function application({
   pilot = false,
   services = new Map(),
   settings,
+  managed,
+  adminPin,
+  bridge,
+  setupOnly = false,
 }) {
-  const directory = new Map(services);
+  const directory = managed?.directory ?? new Map(services);
   if (rovo) directory.set("atlassian", legacy(rovo, relay));
   const app = express(),
     states = new Map();
@@ -41,21 +46,33 @@ export function application({
       "Content-Security-Policy":
         "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'",
     });
-    if (pilot && req.headers.host !== new URL(origin).host)
+    if (
+      (pilot || (setupOnly && process.env.NODE_ENV === "production")) &&
+      req.headers.host !== new URL(origin).host
+    )
       return res.sendStatus(403);
     if (req.headers.origin && req.headers.origin !== origin)
       return res.sendStatus(403);
     next();
   });
-  app.get("/health", (_, res) => res.json({ ok: true }));
-  const resource = origin + "/mcp";
-  app.get("/.well-known/oauth-protected-resource/mcp", (_, res) =>
-    res.json({
-      resource,
-      authorization_servers: [issuer],
-      scopes_supported: ["api://" + entra.id + "/Mcp.Read"],
-    }),
+  app.get("/health", (_, res) =>
+    res.json(
+      bridge
+        ? { ready: true, mode: "bridge" }
+        : setupOnly
+          ? { ready: false, mode: "setup" }
+          : { ok: true },
+    ),
   );
+  const resource = origin + "/mcp";
+  if (!setupOnly)
+    app.get("/.well-known/oauth-protected-resource/mcp", (_, res) =>
+      res.json({
+        resource,
+        authorization_servers: [issuer],
+        scopes_supported: ["api://" + entra.id + "/Mcp.Read"],
+      }),
+    );
   app.use(rateLimit({ limit: 600, windowMs: 60000 }));
   const ui = portal(app, {
     origin,
@@ -65,16 +82,24 @@ export function application({
     pilot,
     audit,
     directory,
+    managed,
+    bridgeEnabled: !!bridge,
+    adminPin: pilot ? undefined : adminPin,
+    setupOnly,
   });
   appearance(app, settings);
+  if (managed && !pilot) management(app, managed, origin);
   app.get("/portal/setup", (req, res) => {
     if (!req.person.roles.includes("Relay.Admin") || pilot)
       return res.sendStatus(403);
     res.json({
       origin,
-      issuer,
-      scope: "api://" + entra.id + "/Mcp.Read",
-      identity: origin + entra.path,
+      bridgeEnabled: !!bridge,
+      canManage: !!managed,
+      setupOnly,
+      issuer: setupOnly ? null : issuer,
+      scope: setupOnly ? null : "api://" + entra.id + "/Mcp.Read",
+      identity: setupOnly ? null : origin + entra.path,
       services: Array.from(directory.values(), (d) => ({
         id: d.id,
         label: d.label,
@@ -86,117 +111,149 @@ export function application({
       })),
     });
   });
-  function start(
-    res,
-    provider,
-    person,
-    loginOnly = false,
-    serviceId = "atlassian",
-  ) {
-    for (const [k, v] of states) if (v.until < Date.now()) states.delete(k);
-    if (states.size >= 1000) return res.sendStatus(429);
-    const state = random(),
-      browser = random(),
-      verifier = random(),
-      nonce = random();
-    states.set(state, {
-      person,
-      loginOnly,
-      serviceId,
-      browser,
-      verifier,
-      nonce,
+  if (bridge) {
+    bridge.install(app);
+    app.use("/mcp", (req, res, next) =>
+      ["/atlassian", "/atlassian/link"].includes(req.path)
+        ? next()
+        : res.sendStatus(503),
+    );
+  } else {
+    if (setupOnly) {
+      app.use((_, res) =>
+        res.status(503).json({
+          ready: false,
+          error: "Persönliche Anmeldung noch nicht eingerichtet",
+        }),
+      );
+      app.use((err, req, res, next) =>
+        res.sendStatus(err.status === 400 ? 400 : 500),
+      );
+      return app;
+    }
+    function start(
+      res,
       provider,
-      until: Date.now() + 300000,
-    });
-    res.cookie(cookie, browser, { ...opts, maxAge: 300000 });
-    const url = new URL(provider.authorize);
-    url.search = new URLSearchParams({
-      response_type: "code",
-      client_id: provider.id,
-      scope: provider.scope,
-      redirect_uri: origin + provider.path,
-      state,
-      code_challenge_method: "S256",
-      code_challenge: createHash("sha256").update(verifier).digest("base64url"),
-      ...(provider === entra
-        ? { nonce }
-        : provider.resource
-          ? { resource: provider.resource }
-          : {}),
-    });
-    res.redirect(url.href);
-  }
-  app.get(["/login", "/connect", "/connect/:service"], (req, res) => {
-    const sid = req.params.service || "atlassian";
-    if (pilot)
-      return start(res, rovo, {
-        id: random(),
-        roles: [
-          "Jira.Read",
-          "Confluence.Read",
-          ...Array.from(services.values()).map((s) => "Pilot." + s.id),
-        ],
+      person,
+      loginOnly = false,
+      serviceId = "atlassian",
+    ) {
+      for (const [k, v] of states) if (v.until < Date.now()) states.delete(k);
+      if (states.size >= 1000) return res.sendStatus(429);
+      const state = random(),
+        browser = random(),
+        verifier = random(),
+        nonce = random();
+      states.set(state, {
+        person,
+        loginOnly,
+        serviceId,
+        browser,
+        verifier,
+        nonce,
+        provider,
+        until: Date.now() + 300000,
       });
-    if (req.path !== "/login" && !directory.get(sid)?.provider)
-      return res.sendStatus(404);
-    start(res, entra, null, req.path === "/login", sid);
-  });
-  for (const provider of [
-    entra,
-    ...Array.from(directory.values(), (s) => s.provider).filter(Boolean),
-  ])
-    app.get(provider.path, async (req, res) => {
-      const { code, state } = req.query;
-      const flow = states.get(state);
-      if (
-        !flow ||
-        flow.provider !== provider ||
-        flow.until < Date.now() ||
-        typeof code !== "string" ||
-        !req.headers.cookie?.split(/;\s*/).includes(cookie + "=" + flow.browser)
-      )
-        return res.sendStatus(400);
-      states.delete(state);
-      const tokens = await provider.exchange({
-        grant_type: "authorization_code",
-        code,
-        code_verifier: flow.verifier,
+      res.cookie(cookie, browser, { ...opts, maxAge: 300000 });
+      const url = new URL(provider.authorize);
+      url.search = new URLSearchParams({
+        response_type: "code",
+        client_id: provider.id,
+        scope: provider.scope,
         redirect_uri: origin + provider.path,
+        state,
+        code_challenge_method: "S256",
+        code_challenge: createHash("sha256")
+          .update(verifier)
+          .digest("base64url"),
+        ...(provider === entra
+          ? { nonce }
+          : provider.resource
+            ? { resource: provider.resource }
+            : {}),
       });
-      if (provider === entra) {
-        const identity = await verify(tokens.id_token, flow.nonce);
-        if (flow.loginOnly) {
-          res.clearCookie(cookie, opts);
-          return ui.login(req, res, identity);
+      res.redirect(url.href);
+    }
+    app.get(["/login", "/connect", "/connect/:service"], (req, res) => {
+      const sid = req.params.service || "atlassian";
+      if (pilot)
+        return start(res, rovo, {
+          id: random(),
+          roles: [
+            "Jira.Read",
+            "Confluence.Read",
+            ...Array.from(services.values()).map((s) => "Pilot." + s.id),
+          ],
+        });
+      if (req.path !== "/login" && !directory.get(sid)?.provider)
+        return res.sendStatus(404);
+      start(res, entra, null, req.path === "/login", sid);
+    });
+    app.get(
+      [entra.path, "/oauth/callback", "/oauth/:service/callback"],
+      async (req, res) => {
+        const provider =
+          req.path === entra.path
+            ? entra
+            : directory.get(req.params.service || "atlassian")?.provider;
+        if (!provider || provider.path !== req.path) return res.sendStatus(404);
+        const { code, state } = req.query;
+        const flow = states.get(state);
+        if (
+          !flow ||
+          flow.provider !== provider ||
+          flow.until < Date.now() ||
+          typeof code !== "string" ||
+          !req.headers.cookie
+            ?.split(/;\s*/)
+            .includes(cookie + "=" + flow.browser)
+        )
+          return res.sendStatus(400);
+        states.delete(state);
+        const tokens = await provider.exchange({
+          grant_type: "authorization_code",
+          code,
+          code_verifier: flow.verifier,
+          redirect_uri: origin + provider.path,
+        });
+        if (provider === entra) {
+          const identity = await verify(tokens.id_token, flow.nonce);
+          if (flow.loginOnly) {
+            res.clearCookie(cookie, opts);
+            return ui.login(req, res, identity);
+          }
+          const service = directory.get(flow.serviceId);
+          if (!service?.allow(identity.roles).size) return res.sendStatus(403);
+          return start(res, service.provider, identity, false, service.id);
         }
-        const service = directory.get(flow.serviceId);
-        if (!service?.allow(identity.roles).size) return res.sendStatus(403);
-        return start(res, service.provider, identity, false, service.id);
-      }
-      await links.save(
-        directory.get(flow.serviceId).key(flow.person.id),
-        tokens,
-      );
-      res.clearCookie(cookie, opts);
-      ui.record(
-        flow.person.id,
-        "Verbindung",
-        "ok",
-        0,
-        "Portal",
-        flow.serviceId,
-      );
-      return ui.login(req, res, flow.person);
-    });
-  app.get("/.well-known/oauth-protected-resource/mcp/:service", (req, res) => {
-    if (!directory.has(req.params.service)) return res.sendStatus(404);
-    res.json({
-      resource: origin + "/mcp/" + req.params.service,
-      authorization_servers: [issuer],
-      scopes_supported: ["api://" + entra.id + "/Mcp.Read"],
-    });
-  });
+        await links.save(
+          directory.get(flow.serviceId).key(flow.person.id),
+          tokens,
+        );
+        res.clearCookie(cookie, opts);
+        ui.record(
+          flow.person.id,
+          "Verbindung",
+          "ok",
+          0,
+          "Portal",
+          flow.serviceId,
+        );
+        return ui.login(req, res, flow.person);
+      },
+    );
+    app.get(
+      "/.well-known/oauth-protected-resource/mcp/:service",
+      (req, res) => {
+        if (!directory.has(req.params.service)) return res.sendStatus(404);
+        res.json({
+          resource: origin + "/mcp/" + req.params.service,
+          authorization_servers: [issuer],
+          scopes_supported: ["api://" + entra.id + "/Mcp.Read"],
+        });
+      },
+    );
+  }
   app.use("/mcp", async (req, res, next) => {
     const sid = req.path.split("/")[1];
     const suffix = sid && sid !== "link" ? "/" + sid : "";

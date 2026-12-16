@@ -1,12 +1,16 @@
 # Relay
 
+**Einstieg** · [Installation, PIN und erster Dienst](SCHNELLSTART.md)
+
+Die beigefügte Compose-Datei startet im Einrichtungsmodus. Für persönliche MCP-Aufrufe gelten die Voraussetzungen im folgenden Abschnitt.
+
 Persönliches Gateway für MCP-Werkzeuge mit einem eigenen Pfad je Dienst. Der optionale Adapter für Jira und Confluence verwendet Rovo MCP v2. Node 22, PostgreSQL, Streamable HTTP. Kein LiteLLM erforderlich. Der Proxy akzeptiert delegierte Entra-Zugriffstoken und verbindet eine Person über den Browser mit ihrem eigenen Atlassian-Konto. Er ist selbst kein OAuth-Aussteller.
 
 ## Einrichtung für den Betrieb mit dem optionalen Rovo-Adapter
 
 1. Einen internen HTTPS-Ursprung wie `https://gateway.example.com` als PUBLIC_ORIGIN reservieren. Genau einen Prozess hinter dem Reverse-Proxy betreiben, nur intern erreichbar. Port 3000 intern über BIND_ADDRESS binden. Keine Anfrageinhalte, Abfrageparameter, Cookies, Tokens oder Callback-URLs protokollieren. Der Proxy begrenzt Anfragen nach direkter Gegenstelle, hinter einem Reverse-Proxy daher auch dort pro Person begrenzen.
 2. Entra-App für genau einen Mandanten registrieren. Web-Rückruf `/identity/callback` am öffentlichen Ursprung eintragen. API mit Kennung api:// gefolgt von der App-ID, delegiertem Scope `Mcp.Read` und Zugriffstoken Version 2 konfigurieren. App-Rollen `Jira.Read` und `Confluence.Read` für Benutzer anlegen und den jeweiligen Gruppen zuordnen. MFA und Zugriffsrichtlinien beim Identitätsanbieter konfigurieren. TENANT_ID, APP_ID, APP_SECRET und IDENTITY_ORIGIN (HTTPS-Ursprung des Identitätsanbieters ohne Mandant) über die geschützte Laufzeitumgebung setzen.
-3. Nur bei Nutzung von Rovo erforderlich. ROVO_MCP auf die offizielle HTTPS-Adresse mit Pfad /v2/mcp setzen. ROVO_AUTH_ORIGIN unabhängig mit dem freigegebenen Aussteller abgleichen. Nur den Gateway-Ursprung für den Rückruf `/oauth/callback` zulassen. Nach Freigabe einmalig lokal `npm run register` ausführen. Das Skript registriert einen öffentlichen PKCE-Client über die offiziellen Metadaten und schreibt eine neue Datei .env.rovo mit Modus 0600. ROVO_ID, ROVO_AUTHORIZE und ROVO_TOKEN in die Laufzeitkonfiguration übernehmen. Alternativ einen bestehenden Client mit diesen Angaben und gegebenenfalls ROVO_SECRET für client_secret_post verwenden. Endpunkte sind ausschließlich durch die Administration konfigurierbar.
+3. Nur bei Nutzung von Rovo erforderlich. ROVO_MCP auf die offizielle HTTPS-Adresse mit Pfad /v2/mcp setzen. ROVO_AUTH_ORIGIN unabhängig mit dem freigegebenen Aussteller abgleichen. Nur den Gateway-Ursprung für den Rückruf `/oauth/callback` zulassen. Nach Freigabe einmalig lokal `npm run register` ausführen. Das Skript registriert einen vertraulichen Client mit PKCE über die offiziellen Metadaten und schreibt eine neue Datei .env.rovo mit Modus 0600. ROVO_ID, ROVO_SECRET, ROVO_AUTHORIZE und ROVO_TOKEN in die Laufzeitkonfiguration übernehmen. Alternativ einen bestehenden Client mit diesen Angaben und gegebenenfalls ROVO_SECRET für client_secret_post verwenden. Endpunkte sind ausschließlich durch die Administration konfigurierbar.
 4. Eine separate leere Datenbank mit eingeschränktem Dienstkonto bereitstellen. DATABASE_URL mit geschützter Verbindung und VAULT_KEY (zufällige 32 Byte in Base64, dauerhaft im Secret Store) setzen. Beim Start entsteht die Tabellen links und relay_settings. Ohne den passenden Schlüssel sind gespeicherte Verbindungen unlesbar. Vor Änderungen sichern.
 5. `npm ci --ignore-scripts` und `npm start`. Der Endpunkt GET /health prüft nur den laufenden Prozess. Alternativ liegt ein Dockerfile ohne veröffentlichte Ports bei.
 
@@ -22,7 +26,7 @@ Persönliches Gateway für MCP-Werkzeuge mit einem eigenen Pfad je Dienst. Der o
 
 Die Positivliste in proxy.js beschränkt direkt aufrufbare Werkzeuge. Für jede Anfrage entsteht eine eigene MCP-Verbindung. AES-256-GCM bindet verschlüsselte Zugangsdaten an die Person. Anmeldevorgänge und Aktualisierungssperren sind pro Prozess gespeichert. Ein Neustart unterbricht laufende Anmeldungen.
 
-Gezielte lokale Prüfungen mit `node --test identity.test.js app.test.js proxy.test.js services.test.js appearance.test.js`. Die Tests nutzen lokal signierte JWTs, eine simulierte Browseranmeldung, eine lokale MCP-Gegenstelle und eine eingebettete PostgreSQL-Variante. Echte Registrierung, Anbieter, externe Datenbank, Container und Editor-Clients sind noch nicht abgenommen.
+Gezielte lokale Prüfungen mit `node --test admin.test.js origin.test.js identity.test.js app.test.js proxy.test.js services.test.js appearance.test.js`. Die Tests nutzen lokal signierte JWTs, eine simulierte Browseranmeldung, eine lokale MCP-Gegenstelle und eine eingebettete PostgreSQL-Variante. Echte Registrierung, Anbieter, externe Datenbank, Container und Editor-Clients sind noch nicht abgenommen.
 
 ## Persönliches Portal
 
@@ -41,7 +45,7 @@ Der Pilot nutzt nur temporäre Anmeldungen im Arbeitsspeicher und stellt keine e
 
 ## Administration
 
-Die Entra-App-Rolle `Relay.Admin` berechtigt zur Einrichtungshilfe und zur Änderung des Erscheinungsbilds. Eine Dienstrolle ist für die Nutzung separat erforderlich. Ohne Entra-Anmeldung zeigt der isolierte Browserpilot keine Administration. Er akzeptiert ausschließlich öffentliche Zusatzdienste mit der Rolle `Pilot.<id>`.
+Die Admin-PIN öffnet die Serververwaltung, die Einrichtungshilfe und das Erscheinungsbild. Im persönlichen Betrieb ist zusätzlich die Entra-App-Rolle `Relay.Admin` möglich. Die PIN gibt keine persönlichen Anmeldungen frei. Eine Dienstrolle ist für die Nutzung separat erforderlich. Ohne Entra-Anmeldung zeigt der isolierte Browserpilot keine Administration. Er akzeptiert ausschließlich öffentliche Zusatzdienste mit der Rolle `Pilot.<id>`.
 
 ### Routing und Freigabe
 
@@ -84,7 +88,7 @@ Für Rovo in der Organisationsverwaltung die Relay-Domain unter Connectors beim 
 - `http` steht für Streamable HTTP, `sse` für ältere SSE-Dienste. Auf Clientseite immer Streamable HTTP wählen. Relay vermittelt Werkzeuglisten und Aufrufe. Keine stdio-Prozesse, MCP-Ressourcen, Prompts oder dauerhaften Sitzungen.
 - `none` ausschließlich für frei zugängliche Ziele. `bearer` nimmt pro Person im Portal ein eigenes Token entgegen. Relay nutzt es für höchstens 24 Stunden. Ablauf löscht den Datensatz nicht. Zum Trennen mit persönlichem Zugriff `DELETE /mcp/<id>/link` verwenden.
 - `oauth` benötigt im Diensteintrag ein Objekt `oauth` mit `authorize`, `token` (HTTPS-Adressen), `clientId`, `scope` und optional `resource` und `secretEnv` (Name der geschützten Umgebungsvariable). Authorization Code mit PKCE und bei vertraulichen Clients client_secret_post verwenden. Keine Zugangsdaten in URLs oder JSON ablegen. Vor einem Wechsel der Anbieteradresse alte Zuordnungen trennen.
-- Im Portal unter **Einrichtung** den Dienst wählen, Rollen prüfen und die Server-URL kopieren. Der Dialog zeigt die Konfiguration. Dienstdefinitionen werden serverseitig gepflegt.
+- Im Portal unter **Einrichtung** den Dienst wählen, Rollen prüfen und die Server-URL kopieren. Der Dialog zeigt die Konfiguration. Dienste aus der Datei bleiben dort gepflegt. Weitere Ziele lassen sich mit `RELAY_SERVICES_FILE` direkt im Portal anlegen.
 
 ### Open WebUI und weitere Clients
 

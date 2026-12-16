@@ -7,7 +7,7 @@ function https(value) {
     throw Error("HTTPS-Endpunkt erforderlich");
   return url;
 }
-function provider(d, url) {
+function provider(d, dispatcher) {
   const cfg = d.oauth;
   const authorize = https(cfg.authorize),
     endpoint = https(cfg.token);
@@ -24,6 +24,7 @@ function provider(d, url) {
     path: "/oauth/" + d.id + "/callback",
     async exchange(fields) {
       const res = await fetch(endpoint, {
+        dispatcher,
         method: "POST",
         redirect: "error",
         signal: AbortSignal.timeout(15000),
@@ -40,8 +41,7 @@ function provider(d, url) {
   };
 }
 
-// Das Register wird ausschließlich aus der geschützten Serverkonfiguration gelesen.
-export function registry(definitions = []) {
+export function registry(definitions = [], dispatcher) {
   if (!Array.isArray(definitions)) throw Error("Dienstliste erforderlich");
   const result = new Map();
   for (const d of definitions) {
@@ -78,7 +78,7 @@ export function registry(definitions = []) {
       )
         throw Error("Explizite Werkzeugliste erforderlich");
     }
-    const providerInfo = d.auth === "oauth" ? provider(d, url) : null;
+    const providerInfo = d.auth === "oauth" ? provider(d, dispatcher) : null;
     const fingerprint = createHash("sha256")
       .update(JSON.stringify([d.id, url.href, d.auth, d.oauth]))
       .digest("hex");
@@ -97,7 +97,7 @@ export function registry(definitions = []) {
             .flatMap(([, tools]) => tools),
         ),
       relay: (token, allowed, params) =>
-        forward(url, token, allowed, params, transport),
+        forward(url, token, allowed, params, transport, dispatcher),
     });
   }
   return result;
