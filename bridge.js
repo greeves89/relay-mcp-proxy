@@ -82,7 +82,7 @@ export function bridge(
   origin,
   env = process.env,
   exchange = fetch,
-  { dbPath = ":memory:" } = {},
+  { dbPath = ":memory:", onRenewal } = {},
 ) {
   const callback = env.WEBUI_REDIRECT_URI,
     web = validLink(callback);
@@ -293,7 +293,12 @@ export function bridge(
       return err(res, "invalid_scope");
     rotating.add(k);
     try {
-      if (g.expiry <= Date.now() + 120000 && g.upRefresh) {
+      // Das Anbieter-Token soll die nächste Relay-Laufzeit mit zwei Minuten Puffer abdecken.
+      const rotateProvider = Boolean(
+        g.upRefresh &&
+        g.expiry <= Math.min(g.deadline, Date.now() + 1800000) + 120000,
+      );
+      if (rotateProvider) {
         const tokens = await service(g.service).provider.exchange({
           grant_type: "refresh_token",
           refresh_token: g.upRefresh,
@@ -302,7 +307,9 @@ export function bridge(
       }
       if (!db.get("refresh", k) || service(g.service)?.rev !== g.rev)
         return err(res);
-      return issue(res, g, g);
+      const response = issue(res, g, g);
+      if (res.statusCode === 200) onRenewal?.(rotateProvider);
+      return response;
     } catch {
       return failed(res, c.service);
     } finally {

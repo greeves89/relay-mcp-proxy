@@ -12,7 +12,7 @@ const origin = "https://relay.example.com",
   chat = "https://chat.example.com";
 const uri = (id) => chat + "/oauth/clients/mcp:relay-" + id + "/callback";
 const key = randomBytes(32).toString("base64");
-async function setup(t, scope) {
+async function setup(t, scope, lifetime = 100) {
   const path = mkdtempSync(tmpdir() + "/oauth-");
   t.after(() => rmSync(path, { recursive: true, force: true }));
   const managed = await openDirectory(path + "/list.json", [], origin);
@@ -45,7 +45,7 @@ async function setup(t, scope) {
         return Response.json({
           access_token: provider,
           scope,
-          expires_in: 100,
+          expires_in: lifetime,
           refresh_token: rnd(),
         });
       },
@@ -224,4 +224,21 @@ test("Eine eingeschränkte Anbieterfreigabe kann keine weiteren Schreibrechte ve
   const perms = (await x.verify(g.access_token, "atlassian")).allowed;
   assert.ok(perms.has("createJiraIssue"));
   assert.ok(!perms.has("createConfluencePage"));
+});
+test("Anbietererneuerung deckt die nächste Relay-Laufzeit ab, langlebige Tokens bleiben erhalten", async (t) => {
+  for (const [seconds, expected] of [
+    [1800, 1],
+    [7200, 0],
+  ]) {
+    const x = await setup(t, undefined, seconds);
+    const { client_id } = await (await x.register("atlassian")).json();
+    const grant = await x.auth("atlassian", client_id);
+    const r = await x.token({
+      grant_type: "refresh_token",
+      client_id,
+      refresh_token: grant.refresh_token,
+    });
+    assert.equal(r.status, 200);
+    assert.equal(x.refreshes(), expected);
+  }
 });

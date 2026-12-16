@@ -813,3 +813,59 @@ dialog .grantCheck {
   font-weight: 600;
   margin-top: 0;
 }
+#skillEditor {
+  width: min(94vw, 680px);
+  overflow-wrap: anywhere;
+}
+#skillList fieldset,
+#discovery {
+  margin: 14px 0;
+}
+#skillList legend {
+  padding: 0 6px;
+  font-weight: 700;
+}
+#skillList input,
+#skillList textarea {
+  display: block;
+  margin-top: 5px;
+  font-weight: 400;
+}
+#skillList textarea {
+  resize: vertical;
+}
+.skillWarning {
+  padding: 12px;
+  background: #fff2dc;
+  border-radius: 8px;
+  font-size: 14px;
+}
+#skillStatus,
+#skillError,
+#discoverStatus {
+  font-size: 14px;
+}
+#skillError,
+#skillStatus.bad,
+#discoverStatus.bad {
+  color: #922b12;
+}
+#discoveredTools {
+  max-height: 255px;
+  overflow-y: auto;
+}
+#discoveredTools .row {
+  border-top: 1px solid var(--line);
+  padding: 6px 0;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+#discoveredTools .row span {
+  flex: 1 1 125px;
+  min-width: 0;
+}
+#discoveredTools button {
+  min-height: 32px;
+  padding: 5px 10px;
+}

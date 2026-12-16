@@ -75,6 +75,7 @@ function paint() {
     $("newServer").close();
     $("deleteServer").close();
     $("rights").close();
+    $("skillEditor").close();
     $("serverList").replaceChildren();
     $("serverForm").reset();
     $("guide").close();
@@ -747,6 +748,11 @@ function paintAdmin() {
           ),
         );
       row.append(info);
+      if (data.canManage) {
+        const skills = item("button", "Skills");
+        skills.onclick = () => openSkills(s);
+        row.append(skills);
+      }
       if (s.catalog && data.canManage) {
         const b = item("button", "Berechtigungen");
         b.onclick = () => openRights(s);
@@ -804,9 +810,11 @@ function protocolOptions() {
   if (!http) $("modern").checked = false;
   $("skills").disabled = !$("modern").checked;
   if ($("skills").disabled) $("skills").checked = false;
+  resetDiscovery();
 }
 $("transport").onchange = $("modern").onchange = protocolOptions;
 function previewServer() {
+  resetDiscovery();
   const id = $("serverId").value || "…",
     oauth = $("auth").value === "oauth";
   $("routePreview").textContent = data.origin + "/mcp/" + id;
@@ -1025,5 +1033,214 @@ $("rightsForm").onsubmit = async (e) => {
     $("rightsError").textContent = err.message;
   } finally {
     $("saveRights").disabled = false;
+  }
+};
+
+let skillSession;
+function skillChanges() {
+  const count = $("skillList").childElementCount;
+  $("skillCount").textContent = count + " von 10 Skills";
+  $("addSkill").disabled = count >= 10;
+  $("confirmSkills").checked = false;
+  $("saveSkills").disabled = true;
+  $("skillError").textContent = "";
+}
+function appendSkill(skill = {}) {
+  if ($("skillList").childElementCount >= 10) return;
+  const row = $("skillRow").content.firstElementChild.cloneNode(true);
+  for (const field of row.querySelectorAll("[name]"))
+    field.value = skill[field.name] ?? "";
+  row.querySelector("button").onclick = () => {
+    row.remove();
+    skillChanges();
+  };
+  $("skillList").append(row);
+  skillChanges();
+  return row;
+}
+$("addSkill").onclick = () => appendSkill()?.querySelector("input").focus();
+$("skillList").oninput = skillChanges;
+$("confirmSkills").onchange = () => {
+  $("saveSkills").disabled = !$("confirmSkills").checked;
+};
+$("closeSkills").onclick = () => $("skillEditor").close();
+$("skillEditor").onclose = () => {
+  skillSession = null;
+  $("skillList").replaceChildren();
+  $("skillForm").hidden = true;
+  skillChanges();
+};
+function skillFailure(status) {
+  return {
+    400: "Namen, Beschreibungen und Anweisungen prüfen.",
+    401: "Bitte erneut anmelden.",
+    403: "Für diese Aktion fehlen die Rechte.",
+    404: "Dieser Dienst ist nicht verfügbar.",
+    409: "Der Stand hat sich geändert. Sichere deinen Entwurf und öffne die Skills erneut.",
+    413: "Die Anweisungen sind zu lang.",
+  }[status] || "Skills konnten nicht verarbeitet werden. Bitte erneut versuchen.";
+}
+async function openSkills(service) {
+  $("skillForm").inert = false;
+  const session = { path: "/portal/services/" + service.id + "/skills" };
+  skillSession = session;
+  $("skillTitle").textContent = "Skills · " + service.label;
+  $("skillForm").hidden = true;
+  $("skillStatus").className = "";
+  $("skillStatus").textContent = "Skills werden geladen …";
+  $("skillEditor").showModal();
+  try {
+    const response = await fetch(session.path, { cache: "no-store" });
+    if (!response.ok) throw Error(skillFailure(response.status));
+    const { skills, revision } = await response.json();
+    if (skillSession !== session) return;
+    if (!Array.isArray(skills) || skills.length > 10 || revision == null)
+      throw Error(skillFailure());
+    session.revision = revision;
+    $("skillList").replaceChildren();
+    for (const skill of skills) appendSkill(skill);
+    skillChanges();
+    $("skillStatus").textContent = "";
+    $("skillForm").hidden = false;
+  } catch (e) {
+    if (skillSession !== session) return;
+    $("skillStatus").className = "bad";
+    $("skillStatus").textContent = e.message;
+  }
+}
+$("skillForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const session = skillSession;
+  if (!session || session.saving || !$("confirmSkills").checked) return;
+  const skills = [];
+  for (const row of $("skillList").children) {
+    const skill = {};
+    for (const el of row.querySelectorAll("[name]")) {
+      if (!el.value.trim()) {
+        $("skillError").textContent = "Leere Angaben bitte ergänzen.";
+        el.focus();
+        return;
+      }
+      skill[el.name] = el.name === "body" ? el.value : el.value.trim();
+    }
+    if (skill.name === "jira-lesen") {
+      $("skillError").textContent = "Der Name jira-lesen ist reserviert.";
+      row.querySelector("input").focus();
+      return;
+    }
+    if (skills.some((s) => s.name === skill.name)) {
+      $("skillError").textContent = "Jeder Skill benötigt einen eindeutigen Namen.";
+      row.querySelector("input").focus();
+      return;
+    }
+    skills.push(skill);
+  }
+  session.saving = true;
+  $("skillForm").inert = true;
+  $("skillStatus").textContent = "Skills werden gespeichert …";
+  try {
+    const result = await fetch(session.path, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ skills, revision: session.revision, confirm: true }),
+    });
+    if (!result.ok) throw Error(skillFailure(result.status));
+    if (session !== skillSession) return;
+    $("skillEditor").close();
+    message("Skills gespeichert.");
+    await refresh();
+  } catch (err) {
+    if (session === skillSession) $("skillError").textContent = err.message;
+  } finally {
+    session.saving = false;
+    if (session === skillSession) {
+      $("skillStatus").textContent = "";
+      $("skillForm").inert = false;
+    }
+  }
+};
+
+let discovery;
+function resetDiscovery() {
+  discovery?.abort();
+  discovery = null;
+  $("discovery").hidden = $("transport").value !== "http";
+  $("discoveredTools").replaceChildren();
+  const personal = $("auth").value !== "none";
+  $("discover").disabled = personal && (!editing || data?.pinAdmin);
+  $("discoverStatus").className = "";
+  $("discoverStatus").textContent = $("discover").disabled
+    ? "Geschützte Dienste erfordern eine gespeicherte Verbindung und ein persönlich angemeldetes Entra-Administratorkonto mit Dienstrolle."
+    : "";
+}
+$("upstream").oninput = resetDiscovery;
+$("newServer").onclose = resetDiscovery;
+function toolNames(field) {
+  return $(field).value.split(/[,\s]+/).filter(Boolean);
+}
+function suggestTool(name) {
+  const row = item("div", "", "row");
+  row.append(item("span", name));
+  for (const [field, label] of [["toolNames", "Lesen"], ["writeNames", "Schreiben"]]) {
+    const button = item("button", label);
+    button.type = "button";
+    button.setAttribute("aria-label", name + " zu " + label + " hinzufügen");
+    button.onclick = () => {
+      if (["toolNames", "writeNames"].some((key) => toolNames(key).includes(name))) {
+        $("discoverStatus").textContent = "Schon zugeordnet. Zum Umstellen zuerst den bisherigen Eintrag entfernen.";
+        return;
+      }
+      $(field).value = [...toolNames(field), name].join(", ");
+      checkWrite();
+      $("discoverStatus").textContent = name + " für " + label + " vorgemerkt.";
+      row.remove();
+    };
+    row.append(button);
+  }
+  return row;
+}
+$("discover").onclick = async () => {
+  if (!$("upstream").reportValidity()) return;
+  resetDiscovery();
+  const controller = new AbortController();
+  discovery = controller;
+  $("discover").disabled = true;
+  $("discoverStatus").textContent = "Katalog wird abgerufen …";
+  try {
+    const response = await fetch("/portal/services/discover", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      signal: controller.signal,
+      body: JSON.stringify({
+        url: $("upstream").value.trim(),
+        transport: $("transport").value,
+        auth: $("auth").value,
+        modern: $("modern").checked,
+        id: editing?.id,
+        revision: editing?.revision,
+      }),
+    });
+    if (!response.ok)
+      throw Error({
+        400: "Zieladresse und Transport prüfen.",
+        401: "Bitte erneut anmelden.",
+        403: "Keine Berechtigung für diesen Dienst.",
+        409: "Dienst wurde geändert. Bitte erneut öffnen.",
+        422: "Persönliche Verbindung, Dienstrolle und gespeicherte Zieladresse prüfen.",
+        429: "Bitte eine Minute warten.",
+      }[response.status] || "Katalog nicht erreichbar. Werkzeugnamen können manuell eingetragen werden.");
+    const { tools } = await response.json();
+    if (discovery !== controller) return;
+    const known = new Set([...toolNames("toolNames"), ...toolNames("writeNames")]);
+    const added = tools.filter((name) => !known.has(name));
+    $("discoverStatus").textContent =
+      tools.length + " erkannt · " + added.length + " noch nicht zugeordnet";
+    $("discoveredTools").replaceChildren(...added.map(suggestTool));
+  } catch (e) {
+    if (discovery !== controller) return;
+    $("discoverStatus").className = "bad";
+    $("discoverStatus").textContent = e.message;
+  } finally {
+    if (discovery === controller) $("discover").disabled = false;
   }
 };

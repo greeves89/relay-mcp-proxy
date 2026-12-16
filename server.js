@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { verifier } from "./identity.js";
 import { createRemoteJWKSet } from "jose";
 import pg from "pg";
+import { dirname, join } from "node:path";
 import { application } from "./app.js";
 import { store, forward } from "./proxy.js";
 
@@ -107,6 +108,9 @@ const db = new pg.Pool({
 db.on("error", () => console.error("Datenbankverbindung unterbrochen"));
 const links = await store(db, Buffer.from(env("VAULT_KEY"), "base64"));
 const app = application({
+  skillsPath: process.env.RELAY_SERVICES_FILE
+    ? join(dirname(process.env.RELAY_SERVICES_FILE), "skills.json")
+    : undefined,
   statsPath: process.env.RELAY_STATS_FILE,
   managed,
   adminPin: process.env.ADMIN_PIN,

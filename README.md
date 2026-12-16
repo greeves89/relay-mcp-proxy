@@ -66,6 +66,22 @@ Unter **Server anlegen** einen Anzeigenamen, eine eindeutige Kennung und die Zie
 - **Werkzeuge** · Nur die benötigten Namen freischalten. Bei eigenen Diensten die tatsächlichen Auswirkungen jedes Werkzeugs prüfen. Ein frei gewählter Name oder die Zuordnung zu einer Leseliste garantiert keinen schreibgeschützten Betrieb.
 - **Schreiben** · Beim Atlassian-Adapter bleibt Schreiben standardmäßig aus. Für eine Änderung müssen Werkzeugfreigabe, persönliche Zustimmung und Berechtigung im Zielsystem zusammenpassen. Nach einer erweiterten Freigabe erneut anmelden und zunächst ausschließlich an einem freigegebenen Testobjekt prüfen.
 
+### Werkzeuge erkennen
+
+1. **Server anlegen** oder **Bearbeiten** öffnen, den HTTPS-Endpunkt und Streamable HTTP auswählen. Die Protokollversion des Anbieters prüfen.
+2. **Werkzeuge erkennen** ruft den Katalog ab. Relay zeigt bisher nicht zugeordnete Namen. Die Erkennung führt keine Werkzeuge aus.
+3. Die Wirkung jedes Werkzeugs beim Anbieter prüfen. Jeden gewünschten Namen gezielt dem Lese- oder Schreibzugriff zuordnen. Erst das Speichern ändert die Freigabe.
+
+Mit der Admin-PIN ist die Suche bei öffentlichen Diensten möglich. Bei OAuth und Bearer benötigt die Administration eine passende persönliche Portalverbindung mit Dienstrolle. Der Direktbetrieb per PIN verwendet keine fremden Sitzungen. Dort die Namen für geschützte Anbieter manuell eintragen. Der integrierte Atlassian-Adapter hat einen eigenen Katalog.
+
+### Eigene Skills pro Dienst
+
+In der Serverzeile **Skills → Skill hinzufügen** wählen. Name, Beschreibung und Anweisungen in Markdown eintragen. Vor der Bestätigung den gesamten Stand einschließlich entfernter Skills prüfen. Bis zu zehn eigene Skills pro Dienst sind möglich.
+
+![Anleitung für einen Dienst im Skill-Editor](docs/images/skills.png)
+
+Relay stellt die Anleitung allen für den Dienst berechtigten Personen über die Skills-Erweiterung bereit. Die Einstellungen zur Weiterleitung beim Anbieter bleiben davon unabhängig. Die Anleitung gewährt keine zusätzlichen Rechte. Sie darf keine vertraulichen Angaben enthalten. Ein Client ohne Skills-Unterstützung verwendet weiter die erlaubten Werkzeuge. Für die Abnahme den Katalog im Client neu abrufen und die Datei prüfen.
+
 ### Welche Werkzeuge stehen zur Auswahl?
 
 Oben rechts zählt Relay die aktivierten Dienste. Jede Zeile zeigt die freigegebenen Werkzeuge des Dienstes. Ob sich ein Werkzeug tatsächlich nutzen lässt, hängt zusätzlich vom Katalog des Anbieters und den persönlichen Berechtigungen ab.

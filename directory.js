@@ -196,6 +196,7 @@ export async function openDirectory(file, initial, origin) {
       throw Error("Doppelte Dienstkennung");
     const d = row.id === "atlassian" ? adapter(row) : clean(row, origin);
     d.version = row.version ?? digest(row);
+    d.instanceId = row.instanceId ?? d.version;
     d.enabled = row.enabled === true;
     records.set(d.id, d);
     if (d.id !== "atlassian") {
@@ -253,7 +254,13 @@ export async function openDirectory(file, initial, origin) {
     busy = true;
     try {
       const next = new Map(records);
-      const d = value ? { ...value, version: randomUUID() } : null;
+      const d = value
+        ? {
+            ...value,
+            version: randomUUID(),
+            instanceId: records.get(id)?.instanceId ?? randomUUID(),
+          }
+        : null;
       const service = d && id !== "atlassian" ? build(d) : null;
       if (d) next.set(id, d);
       else next.delete(id);
@@ -285,6 +292,7 @@ export async function openDirectory(file, initial, origin) {
     },
   };
 }
+export { endpoint, dispatcher };
 export function management(app, state, origin) {
   const { directory, records, save, revision } = state;
   app.use(

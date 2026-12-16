@@ -14,6 +14,7 @@ import {
 import { join } from "node:path";
 const magic = Buffer.from("RELAY-BACKUP-1\n");
 const allowed = [
+  "skills.json",
   "services.json",
   "appearance.json",
   "usage.json",

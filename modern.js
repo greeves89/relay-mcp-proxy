@@ -20,13 +20,57 @@ const skill = {
     },
   ],
 };
-async function local(method, p) {
-  if (method === "skills/list" && !p.cursor) return { skills: [skill] };
-  if (p.uri !== uri) throw Error("Unbekannte Datei");
-  if (method === "skills/get") return { skill };
-  if (method === "resources/read")
-    return { contents: [{ uri, text, mimeType: "text/markdown" }] };
-  throw Error("Unbekannte Methode");
+// Eigene Anleitungen bleiben je Dienst getrennt und dürfen nicht vom Anbieter überschrieben werden.
+function catalog(d, allowed, own, remote) {
+  const files = new Map();
+  if (d.id === "atlassian" && allowed.has("getJiraIssue"))
+    files.set(uri, { skill, text });
+  const prefix = "skill://relay-local/" + d.id + "/";
+  for (const { name, description, body } of own) {
+    const uri = prefix + name + "/SKILL.md";
+    const text = [
+      "---",
+      "name: " + JSON.stringify(name),
+      "description: " + JSON.stringify(description),
+      "---",
+      "",
+      body,
+      "",
+    ].join("\n");
+    const digest = "sha256:" + createHash("sha256").update(text).digest("hex");
+    files.set(uri, {
+      text,
+      skill: {
+        uri,
+        frontmatter: { name, description },
+        resources: [{ uri, digest, size: Buffer.byteLength(text) }],
+      },
+    });
+  }
+  if (!files.size) return remote;
+  return async (method, p) => {
+    if (method === "skills/list") {
+      const page = remote ? await remote(method, p) : { skills: [] };
+      const entries = page.skills.filter(
+        (x) => !x.uri.startsWith(prefix) && !files.has(x.uri),
+      );
+      return {
+        ...page,
+        skills: p.cursor
+          ? entries
+          : [...[...files.values()].map((f) => f.skill), ...entries],
+      };
+    }
+    const f = files.get(p.uri);
+    if (!f && remote && !p.uri.startsWith(prefix)) return remote(method, p);
+    if (!f) throw Error("Unbekannte Datei");
+    if (method === "skills/get") return { skill: f.skill };
+    if (method === "resources/read")
+      return {
+        contents: [{ uri: p.uri, text: f.text, mimeType: "text/markdown" }],
+      };
+    throw Error("Unbekannte Methode");
+  };
 }
 export function modernRequest(req) {
   return (
@@ -36,19 +80,19 @@ export function modernRequest(req) {
     req.body?.method === "server/discover"
   );
 }
-export async function modernResponse(req, res, origin, run, token) {
+export async function modernResponse(req, res, origin, run, token, own = []) {
   const d = req.service;
   let call;
-  if (d.id === "atlassian" && req.allowed.has("getJiraIssue")) call = local;
-  else if (d.skills && d.modern) {
+  if (d.skills && d.modern && !req.body?.method?.startsWith?.("tools/")) {
     const upstream = async (method, params) =>
       d.modernCall(await token(), method, params);
     const { capabilities: c } = await upstream("server/discover", {});
     if (c?.resources && c.extensions?.[extension]) call = upstream;
   }
+  call = catalog(d, req.allowed, own, call);
   const handler = createMcpHandler(() => {
     const server = new Server(
-      { name: "Relay", version: "0.4.0" },
+      { name: "Relay", version: "0.5.0" },
       {
         capabilities: {
           tools: {},

@@ -39,6 +39,7 @@ test("Offline-Sicherung schließt fremde Dateien aus, SQLite und JSON bleiben le
     "appearance.json",
     "oauth.sqlite",
     "services.json",
+    "skills.json",
     "usage.json",
   ];
   for (const name of files.filter((x) => x.endsWith(".json")))

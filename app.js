@@ -1,3 +1,5 @@
+import { ownSkills } from "./own-skills.js";
+import { discovery } from "./discovery.js";
 import { modernRequest, modernResponse } from "./modern.js";
 import { management } from "./directory.js";
 import { portal } from "./portal.js";
@@ -31,6 +33,7 @@ export function application({
   services = new Map(),
   settings,
   managed,
+  skillsPath,
   statsPath,
   adminPin,
   bridge,
@@ -93,7 +96,12 @@ export function application({
     setupOnly,
   });
   appearance(app, settings);
-  if (managed && !pilot) management(app, managed, origin);
+  let skillsFor = () => [];
+  if (managed && !pilot) {
+    if (skillsPath) skillsFor = ownSkills(app, managed, origin, skillsPath);
+    management(app, managed, origin);
+    discovery(app, managed, origin, links);
+  }
   app.get("/portal/setup", (req, res) => {
     if (!req.person.roles.includes("Relay.Admin") || pilot)
       return res.sendStatus(403);
@@ -303,9 +311,16 @@ export function application({
           ? bridge.access(id, req.service.id)
           : access(req.service, links, id);
       if (modernRequest(req))
-        return modernResponse(req, res, origin, run, tokenFor);
+        return modernResponse(
+          req,
+          res,
+          origin,
+          run,
+          tokenFor,
+          skillsFor(req.service.id),
+        );
       const server = new Server(
-        { name: "Relay", version: "0.4.0" },
+        { name: "Relay", version: "0.5.0" },
         { capabilities: { tools: {} } },
       );
       async function run(params) {

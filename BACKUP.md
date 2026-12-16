@@ -4,6 +4,7 @@ Für den lokalen Relay-Datenspeicher mit einer Instanz. Das Werkzeug verarbeitet
 
 | Datei | Inhalt |
 | --- | --- |
+| `skills.json` | Eigene Skill-Anleitungen und Dienstzuordnung |
 | `services.json` | Im Portal erfasste Dienste und Freigaben |
 | `appearance.json` | Lokales Erscheinungsbild |
 | `usage.json` | Nutzungsaggregate |

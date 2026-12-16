@@ -33,9 +33,16 @@ const managed = await openDirectory(
   origin,
 );
 const broker = process.env.WEBUI_REDIRECT_URI
-  ? bridge(origin, process.env, fetch, { dbPath: "/data/oauth.sqlite" })
+  ? bridge(origin, process.env, fetch, {
+      dbPath: "/data/oauth.sqlite",
+      onRenewal: (provider) =>
+        console.info(
+          provider ? "OAuth erneuert mit Anbieter" : "OAuth erneuert lokal",
+        ),
+    })
   : null;
 const app = application({
+  skillsPath: "/data/skills.json",
   statsPath: "/data/usage.json",
   bridge: broker,
   ...(broker || {}),

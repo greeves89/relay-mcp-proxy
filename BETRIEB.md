@@ -38,7 +38,7 @@ Für Atlassian die Domainfreigabe und den OAuth-Client gemäß [Schnellstart](SC
 
 Open WebUI verwendet den registrierten Client. Jede Person autorisiert ihre eigene Verbindung. Der Client muss den Autorisierungscode mit PKCE S256 einlösen. Das Browserfenster für die Anmeldung gilt fünf Minuten, der einmalige Code eine Minute.
 
-- **OAuth** · Relay stellt eigene Zugriffstoken für höchstens 30 Minuten aus. Der Client muss bei jeder Erneuerung das neue Tokenpaar speichern. Das alte Paar verliert seine Gültigkeit. Relay fordert bei Atlassian `offline_access` an. Ohne Refresh-Token des Anbieters endet der Zugriff spätestens mit dessen Zugriffstoken. Auch mit Erneuerung ist spätestens nach 30 Tagen eine neue Anmeldung nötig.
+- **OAuth** · Relay stellt eigene Zugriffstoken für höchstens 30 Minuten aus. Der Client muss bei jeder Erneuerung das neue Tokenpaar speichern. Das alte Paar verliert seine Gültigkeit. Bei einer Erneuerung fordert Relay bei Bedarf auch das Token des Anbieters neu an, damit es die folgende Relay-Laufzeit mit zwei Minuten Puffer abdeckt. Im Direktbetrieb unterscheidet der Container die Meldungen „OAuth erneuert lokal“ und „OAuth erneuert mit Anbieter“. Relay fordert bei Atlassian `offline_access` an. Ohne Refresh-Token des Anbieters endet der Zugriff spätestens mit dessen Zugriffstoken. Auch mit Erneuerung ist spätestens nach 30 Tagen eine neue Anmeldung nötig.
 - **Persönliches Bearer-Token** · Die Person gibt ihr Token im Relay-Formular ein. Nur mit einem geprüften Ziel verwenden. Die Freigabe gilt höchstens 24 Stunden, ein früherer Ablauf beim Anbieter bleibt wirksam.
 - **Öffentlicher Dienst** · Nach Bestätigung vermittelt Relay den Zugriff ohne persönliche Anmeldung beim Ziel. Nur für frei zugängliche Daten verwenden. Die Freigabe gilt höchstens 24 Stunden.
 
@@ -55,6 +55,7 @@ Zum Trennen kann der OAuth-Client das aktuelle Zugriffs- oder Refresh-Token übe
 | `/data/services.json` | Im Portal gepflegte Dienste und Werkzeugrechte |
 | `/data/appearance.json` | Gespeichertes Erscheinungsbild |
 | `/data/usage.json` | Nutzungszahlen der letzten 30 UTC-Kalendertage |
+| `/data/skills.json` | Eigene Markdown-Anleitungen je Dienst, ab der ersten Speicherung |
 | `/data/oauth.sqlite` | Clientregistrierungen und Verbindungen mit AES-256-GCM-verschlüsselten Datensätzen |
 
 Den Datenordner nur einer laufenden Instanz zuordnen. Bei einem Fehler zum Ursprung oder Schlüssel den Start abbrechen und die ursprünglichen Einstellungen prüfen. Die Datenbank erhalten. Ein Domainwechsel erfordert eine geplante Umstellung von Datenbestand, Rückrufen und Registrierungen. Für Sicherung und Wiederanlauf die [Anleitung mit Prüfschritten](BACKUP.md) verwenden. Der separate `RELAY_BACKUP_KEY` gehört nur in den Sicherungsprozess.
@@ -86,3 +87,11 @@ Eine Aktualisierung von 0.3.0 auf 0.4.0 erfordert keine Umstellung bestehender A
 5. Die Option gilt für den gesamten freigegebenen Skill-Katalog des jeweiligen Anbieters. Inhalte eines Skills sind keine Werkzeugfreigabe. Relay unterstützt keine dynamischen Skill-Verzeichnisse, Tasks oder mehrstufigen Rückfragen per `input_required`. Ein vorhandener MCP-Client ohne Skill-Unterstützung erhält weiterhin die erlaubten Werkzeuge.
 
 Grundlagen sind die [MCP-Revision 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28) und die [Skills-Erweiterung in der Beta-Fassung](https://skills.extensions.modelcontextprotocol.io/specification/beta/skills).
+
+## Eigene Skills ab Version 0.5.0
+
+Die lokale Administration speichert die Anleitungen im Datenordner neben der Dienstliste. Nur die Administration darf sie ändern. Jede Änderung erfordert eine Bestätigung und die aktuelle Revision. Bei einem Konflikt den Editor neu öffnen und die Änderungen vergleichen. Wird ein eigener Dienst gelöscht und unter derselben Kennung neu angelegt, übernimmt er keine alten Anleitungen. Beim Bearbeiten des Dienstziels die zugeordneten Anleitungen erneut prüfen. Eine Änderung am Skill selbst erfordert keine neue OAuth-Verbindung.
+
+Der Name besteht aus höchstens 64 Kleinbuchstaben, Ziffern und einzelnen Bindestrichen. Der Name `jira-lesen` ist reserviert. Die einzeilige Beschreibung umfasst höchstens 500 Zeichen, der Markdown-Text höchstens 32.000. Relay erzeugt den YAML-Kopf und das Manifest. Keine Schlüssel oder internen Beispiele in das Formular kopieren. Die Markdown-Texte liegen im Datenverzeichnis im Klartext. Das Verzeichnis und seine Sicherungen müssen entsprechend geschützt sein.
+
+Die Dienstadresse bleibt unverändert. Ein Client mit Skills-Unterstützung sieht eigene Skills auch dann, wenn die Weiterleitung beim Anbieter ausgeschaltet ist. Bei aktivierter Weiterleitung können lokale Anleitungen und freigegebene Anbietereinträge zusammen erscheinen. Lokale Einträge sind dem jeweiligen Dienst zugeordnet. Relay startet weder Skripte noch externe Programme aus Skills.
