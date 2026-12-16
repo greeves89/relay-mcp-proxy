@@ -28,7 +28,7 @@ Bei Stromausfall oder hartem Abbruch während der Registrierung die Grundkonfigu
 
 ## Bestehende Installation
 
-Der Assistent bricht bei vorhandener .env, .env.rovo, relay-data oder Installationsmarkierung ab. Bestehende Daten und Schlüssel beibehalten. Bei einem abgebrochenen Build nach erfolgreicher Konfiguration die Ursache beheben und mit docker compose -f compose.yaml up -d --build relay fortsetzen. Die Option --register ist für Installationen mit Assistent vorgesehen. Für manuelle Installationen gilt SCHNELLSTART.md. Keine bestehende Installation mit dem Assistenten aktualisieren.
+Bei einer vorbereiteten .env fragt der Assistent nach der Übernahme. Er sichert die Datei unter .env.backup-… und übernimmt gültige Adressen, PIN und Zustandsschlüssel. Ein leerer Datenordner ist zulässig. Bei aktiven Sonderoptionen, vorhandener .env.rovo, gefülltem Datenordner oder Installationsmarkierung bricht er ab. Bestehende Daten und Schlüssel beibehalten. Bei einem abgebrochenen Build nach erfolgreicher Konfiguration die Ursache beheben und mit docker compose -f compose.yaml up -d --build relay fortsetzen. Die Option --register ist für Installationen mit Assistent vorgesehen. Für manuelle Installationen gilt SCHNELLSTART.md. Keine bestehende Installation mit dem Assistenten aktualisieren.
 
 ## Startfehler beim Öffnen von pending.js
 

@@ -33,12 +33,12 @@ class Wizard(unittest.TestCase):
             p = Path(f)
             p.write_text('Bestand')
             with self.assertRaises(w.Stop):
-                w.guard()
+                w.prepared()
             self.assertEqual(p.read_text(), 'Bestand')
             p.unlink()
         self.env.symlink_to('nicht-vorhanden')
         with self.assertRaises(w.Stop):
-            w.guard()
+            w.prepared()
 
     def test_create(self):
         pin = '1234567890123456'
@@ -105,3 +105,34 @@ class Wizard(unittest.TestCase):
         self.assertNotIn('sample',out.getvalue())
         self.assertIn('ROVO_MCP=https://mcp.example.com/v2/mcp',self.env.read_text())
         self.assertFalse(list(Path('.').glob('.env.registration-*')))
+
+    def test_prepared(self):
+        pin = '1234567890123456'
+        key = base64.b64encode(os.urandom(32)).decode()
+        original = 'PUBLIC_ORIGIN=https://relay.example.com\nADMIN_PIN='+pin+'\nRELAY_STATE_KEY='+key+'\nROVO_ID=\n'
+        self.env.write_text(original)
+        Path('relay-data').mkdir()
+        with patch('install.run', side_effect=lambda args,**kw:'https://proxy.example.com' if 'exec' in args else ''), \
+                patch('os.geteuid',return_value=1000), patch('os.chown'), \
+                patch('builtins.input',side_effect=['j','https://proxy.example.com','https://chat.example.com','j','n']), \
+                patch('getpass.getpass',side_effect=AssertionError), contextlib.redirect_stdout(io.StringIO()) as out:
+            w.install()
+        backup, = Path('.').glob('.env.backup-*')
+        self.assertEqual(backup.read_text(),original)
+        self.assertEqual(backup.stat().st_mode & 0o777,0o600)
+        self.assertIn('ADMIN_PIN='+pin,self.env.read_text())
+        self.assertIn('RELAY_STATE_KEY='+key,self.env.read_text())
+        self.assertNotIn(pin,out.getvalue())
+        self.assertNotIn(key,out.getvalue())
+
+    def test_prepared_refuse(self):
+        for line in ['RELAY_STATE_KEY=ungültig','ROVO_ID=existing','RELAY_REGISTRATION_OPEN=true','FOO=unknown','ADMIN_PIN=123','ADMIN_PIN=\nADMIN_PIN=']:
+            self.env.write_text(line)
+            with self.assertRaises(w.Stop):
+                w.prepared()
+            self.assertEqual(self.env.read_text(),line)
+        self.env.write_text('ADMIN_PIN=')
+        Path('relay-data').mkdir()
+        Path('relay-data/services.json').touch()
+        with self.assertRaises(w.Stop):
+            w.prepared()

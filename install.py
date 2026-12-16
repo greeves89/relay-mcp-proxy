@@ -49,10 +49,66 @@ def yes(label):
     return input(label + ' [j/N] > ').strip().lower() in ('j', 'ja')
 
 
-def guard():
-    for path in ('.env', '.env.rovo', 'relay-data', MARK):
+def prepared():
+    for path in ('.env.rovo', MARK):
         if os.path.lexists(path):
-            raise Stop(path + ' ist vorhanden. Keine Änderung. Siehe INSTALLATION.md.')
+            raise Stop(path + ' vorhanden. Siehe INSTALLATION.md.')
+    folder = Path('relay-data')
+    if os.path.lexists(folder) and (folder.is_symlink() or not folder.is_dir() or any(folder.iterdir())):
+        raise Stop('Vorhandene Daten bleiben unverändert. Siehe INSTALLATION.md.')
+    env = Path('.env')
+    if not os.path.lexists(env):
+        return None
+    if env.is_symlink() or not env.is_file() or env.stat().st_nlink != 1:
+        raise Stop('Nur eine reguläre .env kann übernommen werden.')
+    fields = {}
+    allowed = {'PUBLIC_ORIGIN', 'ADMIN_PIN', 'RELAY_STATE_KEY', 'WEBUI_REDIRECT_URI',
+               'RELAY_ENTRYPOINT', 'RELAY_REGISTRATION_OPEN'}
+    with env.open() as stream:
+        for line in stream:
+            if not line.strip() or line.lstrip().startswith('#'):
+                continue
+            name, sep, value = line.strip().partition('=')
+            if not sep or name in fields or (value and name not in allowed):
+                raise Stop('Vorhandene Sonderkonfiguration. Bitte manuell prüfen.')
+            fields[name] = value
+    if fields.get('RELAY_ENTRYPOINT') not in ('', None, 'pending.js') or fields.get('RELAY_REGISTRATION_OPEN') not in (None, '', 'false'):
+        raise Stop('Für diese Betriebsart ist eine manuelle Prüfung erforderlich.')
+    if fields.get('ADMIN_PIN') and not re.fullmatch('[0-9]{12,32}', fields['ADMIN_PIN']):
+        raise Stop('ADMIN_PIN in .env prüfen. Erforderlich sind 12 bis 32 Ziffern.')
+    try:
+        if fields.get('RELAY_STATE_KEY') and len(base64.b64decode(fields['RELAY_STATE_KEY'], validate=True)) != 32:
+            raise ValueError()
+        if fields.get('PUBLIC_ORIGIN'):
+            origin(fields['PUBLIC_ORIGIN'])
+        callback = fields.get('WEBUI_REDIRECT_URI')
+        if callback:
+            suffix = '/oauth/clients/mcp:relay-atlassian/callback'
+            if not callback.endswith(suffix):
+                raise ValueError()
+            origin(callback[:-len(suffix)])
+    except ValueError:
+        raise Stop('Schlüssel oder Adresse in .env ungültig. Keine Änderung.') from None
+    return fields
+
+
+def save_prepared(before, relay, chat, pin):
+    import shutil
+    if prepared() != before:
+        raise Stop('Konfiguration während der Eingabe geändert. Bitte neu starten.')
+    if before is None:
+        write_config(relay, chat, pin)
+        return
+    suffix = secrets.token_hex(6)
+    backup = '.env.backup-' + suffix
+    with open('.env', 'rb') as src, os.fdopen(os.open(backup, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'wb') as dst:
+        shutil.copyfileobj(src, dst)
+        dst.flush()
+        os.fsync(dst.fileno())
+    print('Sicherung angelegt', backup)
+    tmp = '.env.new-' + suffix
+    write_config(relay, chat, pin, before.get('RELAY_STATE_KEY'), tmp)
+    os.replace(tmp, '.env')
 
 
 def run(args, data=None, capture=False):
@@ -68,12 +124,12 @@ def run(args, data=None, capture=False):
     return result.stdout
 
 
-def write_config(relay, chat, pin):
-    key = base64.b64encode(secrets.token_bytes(32)).decode()
+def write_config(relay, chat, pin, key=None, path='.env'):
+    key = key or base64.b64encode(secrets.token_bytes(32)).decode()
     values = dict(RELAY_ENTRYPOINT='pending.js', PUBLIC_ORIGIN=relay, ADMIN_PIN=pin,
                   WEBUI_REDIRECT_URI=chat + '/oauth/clients/mcp:relay-atlassian/callback',
                   RELAY_STATE_KEY=key, RELAY_REGISTRATION_OPEN='false')
-    fd = os.open('.env', os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, 'w') as f:
         for name, value in values.items():
             f.write(name + '=' + value + '\n')
@@ -148,7 +204,10 @@ def window():
 
 
 def install():
-    guard()
+    before = prepared()
+    if before is not None and not yes('Vorbereitete .env sichern und gültige Werte übernehmen?'):
+        raise Stop('Keine Änderung.')
+    values = before or {}
     if os.geteuid() not in (0, 1000):
         raise Stop('Erstinstallation als root oder mit UID 1000 ausführen.')
     project = re.sub('[^a-z0-9_-]', '', Path.cwd().name.lower()).lstrip('-_')
@@ -162,27 +221,37 @@ def install():
         except OSError:
             raise Stop('Port 17321 ist bereits belegt oder nicht nutzbar.')
     print('1/4  Adressen')
-    relay = ask_url('Öffentliche Relay-Adresse')
-    chat = ask_url('Öffentliche Open-WebUI-Adresse')
+    relay = values.get('PUBLIC_ORIGIN')
+    if not relay or relay.rstrip('/') == 'https://relay.example.com':
+        relay = ask_url('Öffentliche Relay-Adresse')
+    relay = origin(relay)
+    print('Relay', relay)
+    chat = values.get('WEBUI_REDIRECT_URI', '').split('/oauth/clients/')[0] or ask_url('Öffentliche Open-WebUI-Adresse')
+    chat = origin(chat)
     if relay == chat:
         raise Stop('Relay benötigt einen eigenen Ursprung.')
     print('2/4  Administration · PIN mit 12 bis 32 zufälligen Ziffern im Passwortmanager sichern.')
     warnings.simplefilter('error', getpass.GetPassWarning)
-    while True:
+    pin = values.get('ADMIN_PIN')
+    if pin:
+        print('Vorbereitete PIN wird beibehalten.')
+    while not pin:
         pin = getpass.getpass('Admin-PIN > ')
         if re.fullmatch('[0-9]{12,32}', pin) and pin == getpass.getpass('PIN wiederholen > '):
             break
+        pin = None
         print('Länge, Ziffern und Übereinstimmung prüfen.')
     print('3/4  Erstinstallation', relay, '→ 127.0.0.1:17321 · Open WebUI', chat)
     if not yes('Konfiguration erstellen, Image bauen und Relay starten?'):
         raise Stop('Abgebrochen. Keine Konfiguration angelegt.')
-    guard()
-    write_config(relay, chat, pin)
-    os.mkdir('relay-data', 0o700)
+    save_prepared(before, relay, chat, pin)
+    if not Path('relay-data').exists():
+        os.mkdir('relay-data', 0o700)
     if os.geteuid() == 0:
         os.chown('relay-data', 1000, 1000)
+    os.chmod('relay-data', 0o700)
     Path(MARK).touch(exist_ok=False)
-    print('Bitte .env mit dem neuen Zustandsschlüssel getrennt und verschlüsselt sichern.')
+    print('Bitte .env mit dem Zustandsschlüssel getrennt und verschlüsselt sichern.')
     run(COMPOSE + ['build', 'relay'])
     if yes('Atlassian Cloud jetzt einrichten?'):
         atlassian(relay)
