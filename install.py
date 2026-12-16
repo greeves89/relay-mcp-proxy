@@ -2,12 +2,10 @@
 import argparse
 import base64
 import getpass
-import json
 import os
 from pathlib import Path
 import re
 import secrets
-import select
 import signal
 import subprocess
 import sys
@@ -16,7 +14,6 @@ import time
 import warnings
 
 COMPOSE = ['docker', 'compose', '-f', 'compose.yaml']
-UP = ['up', '-d', '--no-deps', '--force-recreate', 'relay']
 MARK = '.relay-installiert'
 
 
@@ -128,7 +125,7 @@ def write_config(relay, chat, pin, key=None, path='.env'):
     key = key or base64.b64encode(secrets.token_bytes(32)).decode()
     values = dict(RELAY_ENTRYPOINT='pending.js', PUBLIC_ORIGIN=relay, ADMIN_PIN=pin,
                   WEBUI_REDIRECT_URI=chat + '/oauth/clients/mcp:relay-atlassian/callback',
-                  RELAY_STATE_KEY=key, RELAY_REGISTRATION_OPEN='false')
+                  RELAY_STATE_KEY=key)
     if not chat:
         values.update(WEBUI_REDIRECT_URI='', RELAY_DIRECT='true')
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -171,10 +168,9 @@ def atlassian(relay):
     folder.rmdir()
 
 
-def health(opened=False):
+def health():
     # Die Anwendung prüft den öffentlichen Host auch bei lokalen Aufrufen.
     code = """const u=new URL(process.env.PUBLIC_ORIGIN);
-    if ((process.env.RELAY_REGISTRATION_OPEN==='true')!==OPENED) process.exit(1);
     require('node:http').get({hostname:'127.0.0.1',port:3000,path:'/health',
       headers:{host:u.host}},r=>{let b='';r.on('data',x=>b+=x);r.on('end',()=>{
       const v=JSON.parse(b);if(r.statusCode!==200||!v.ready||v.mode!=='bridge')process.exit(1);
@@ -182,32 +178,13 @@ def health(opened=False):
     for _ in range(20):
         try:
             address = run(COMPOSE + ['exec', '-T', 'relay', 'node', '-e',
-                          code.replace('OPENED', json.dumps(opened))], capture=True)
+                          code], capture=True)
             return origin(address.strip())
         except (Stop, ValueError):
             time.sleep(1)
     print('Lokaler Healthcheck fehlgeschlagen. Keine erneute OAuth-Registrierung durchführen.')
     run(COMPOSE + ['ps', '-a', 'relay'])
     raise Stop('Containerstatus und Startmeldungen prüfen. Danach sh install.sh --check ausführen.')
-
-
-def wait_for_enter():
-    print('In Open WebUI „Client registrieren“ wählen und speichern. Danach Enter drücken.')
-    if select.select([sys.stdin], [], [], 180)[0]:
-        sys.stdin.readline()
-
-
-def window():
-    try:
-        run(COMPOSE + ['-f', '-'] + UP,
-            data='services:\n  relay:\n    environment:\n      RELAY_REGISTRATION_OPEN: "true"\n')
-        health(True)
-        wait_for_enter()
-    finally:
-        print('Registrierung wird geschlossen …')
-        run(COMPOSE + UP)
-        health(False)
-        print('Registrierung geschlossen und geprüft.')
 
 
 def install():
@@ -272,18 +249,18 @@ def install():
     print('4/4  Start und Prüfung')
     run(COMPOSE + ['up', '-d', '--no-deps', 'relay'])
     address = health()
-    print('Relay ist lokal bereit. Registrierung geschlossen.')
+    print('Relay ist lokal bereit. Zugelassene Clients registrieren sich automatisch.')
     print('Reverse-Proxy mit TLS und unverändertem Host-Header auf 127.0.0.1:17321 einrichten.')
     print('Extern prüfen', address + '/health', '· Administration', address)
     print('Für M365 im Portal „Server anlegen“ öffnen. Anleitung in M365.md.')
     print('Lokale Clients im Portal unter Einrichtung freigeben.')
     if chat:
-        print('Bei vorbereitetem Open-WebUI-Dialog ./install.sh --register ausführen.')
+        print('In Open WebUI OAuth 2.1 wählen, Client registrieren und speichern.')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--register', action='store_true', help='Registrierung kurz öffnen')
+    parser.add_argument('--register', action='store_true', help='Hinweis zur automatischen Registrierung')
     parser.add_argument('--check', action='store_true', help='Laufenden Direktbetrieb prüfen')
     args = parser.parse_args()
     os.umask(0o077)
@@ -296,14 +273,9 @@ def main():
     run(['docker', 'compose', 'version'], capture=True)
     run(['docker', 'info'], capture=True)
     if args.check:
-        print('Direktbetrieb bereit, Registrierung geschlossen.', health())
+        print('Direktbetrieb bereit.', health())
     elif args.register:
-        if not Path(MARK).is_file() or not Path('.env').is_file() or Path('.env').is_symlink():
-            raise Stop('Nur für die vom Assistenten angelegte Installation.')
-        print('Relay wird zweimal neu gestartet. Beide Neustarts unterbrechen laufende Anmeldungen.')
-        print('Aktiver Dienst', health())
-        if yes('Clientregistrierung jetzt für bis zu 180 Sekunden öffnen?'):
-            window()
+        print('Kein Zeitfenster nötig. Direkt im Client registrieren. Freigaben unter Einrichtung prüfen.')
     else:
         install()
 

@@ -18,7 +18,7 @@ docker compose up -d --build relay
 docker compose ps relay
 ```
 
-## Verbindungen und Registrierungsfenster
+## Verbindungen und automatische Registrierung
 
 Jeder Dienst hat eine eigene Clientadresse. Unter **Einrichten** die Werte für den jeweiligen Dienst abgleichen.
 
@@ -30,19 +30,19 @@ Jeder Dienst hat eine eigene Clientadresse. Unter **Einrichten** die Werte für 
 
 Für Atlassian die Domainfreigabe und den OAuth-Client gemäß [Schnellstart](SCHNELLSTART.md#3-relay-bei-atlassian-registrieren) einrichten. Die sechs `ROVO_*`-Werte gehören zusammen. Die Autorisierungs- und Tokenadresse müssen auf dem geprüften `ROVO_AUTH_ORIGIN` liegen. Ohne Atlassian diese Felder leer lassen. Die folgenden drei Schritte betreffen nur Open WebUI.
 
-1. `RELAY_REGISTRATION_OPEN=true` kurzzeitig setzen und `docker compose up -d --force-recreate relay` ausführen. Den Zugriff auf `POST /register` möglichst am Reverse-Proxy auf das WebUI-Backend begrenzen. Während des Fensters kann jeder erreichbare Client mit passendem Rückruf eine Registrierung anfordern.
-2. In Open WebUI die Verbindung mit **MCP (Streamable HTTP)** und **OAuth 2.1** registrieren und speichern. Relay akzeptiert pro Registrierung genau einen zum Dienst passenden Rückruf. Pro Minute sind insgesamt höchstens 20 Registrierungsversuche möglich. Unbenutzte Registrierungen verfallen nach 24 Stunden. Nach dem ersten erfolgreichen Codeaustausch bleibt die Registrierung dauerhaft bestehen. Die Obergrenze liegt bei 500 gespeicherten Clients.
-3. Sofort wieder `RELAY_REGISTRATION_OPEN=false` setzen und den Container wie in Schritt 1 neu anlegen. Die gespeicherten Clients bleiben erhalten. Erst danach die persönliche Anmeldung im Chat starten. Angefangene Anmeldungen im Browser überstehen einen Neustart nicht.
+Ab 0.7.1 registrieren sich Clients mit erlaubten Rückrufen automatisch. Beim Upgrade entfällt die bisherige Zeitsteuerung. Auch ein alter Eintrag `RELAY_REGISTRATION_OPEN=false` sperrt neue Registrierungen nicht mehr. Zum Sperren aller neuen Registrierungen vor dem Start `RELAY_DCR_DISABLED=true` setzen. Bestehende Anmeldungen bleiben davon unberührt. Den Zugriff auf Relay im Reverse-Proxy auf berechtigte Netze beschränken.
+
+In Open WebUI **MCP (Streamable HTTP)** und **OAuth 2.1** wählen, Client registrieren und speichern. Den erwarteten Rückruf und die ID zeigt Relay unter **Einrichtung**. Nur der genaue konfigurierte Rückruf ist zulässig. Registrierungen ohne Codeaustausch verfallen nach 30 Minuten. Es gelten maximal 20 Versuche pro Minute, 20 ausstehende Registrierungen je Rückruf, 100 ausstehende insgesamt und 500 Clients insgesamt.
 
 ## Weitere Clients
 
-Im Direktbetrieb ab 0.7.1 unter **Einrichtung** den Dienst wählen. Für lokale Programme die lokale Registrierung öffnen. Für Web-Clients zuerst die exakte HTTPS-Rückrufadresse des Anbieters prüfen und hinterlegen. Je Profil lässt sich ein Dienst gleichzeitig zur Registrierung öffnen. Während der zehn Minuten kann sich jeder erreichbare Client mit passender Adresse registrieren. Den Zugang auf berechtigte Netze beschränken.
+Lokale Clients sind bei Diensten mit persönlichem OAuth automatisch zugelassen. Bei anderen Diensten die lokale Freigabe einmal unter **Einrichtung** erteilen. Für einen Web-Client dort die exakte HTTPS-Rückrufadresse einmal hinterlegen. Bei mehreren passenden Diensten muss der Client bei der Anmeldung die eindeutige Ressourcenadresse senden. Für eine nachträglich hinzugefügte Ressource den Client erneut registrieren. Die einzelnen Zugänge bleiben an die jeweilige persönliche Freigabe gebunden.
 
 - In Cline einen Remote-MCP-Server mit Streamable HTTP anlegen, etwa `https://relay.example.com/mcp/atlassian`. OAuth starten. Der lokale Rückruf hat den Pfad `/mcp/oauth/callback`. Die installierte Version muss einen einzelnen erlaubten Rückruf und PKCE S256 verwenden.
 - In Claude Code mit `claude mcp add --transport http relay-atlassian https://relay.example.com/mcp/atlassian` einrichten und über `/mcp` anmelden.
 - In Codex mit `codex mcp add relay-atlassian --url https://relay.example.com/mcp/atlassian` hinzufügen und `codex mcp login relay-atlassian` ausführen.
 
-Im Browser Dienst und Rückruf prüfen und persönlich anmelden. Registrierung schließen und einen bekannten Vorgang lesen. Schließen erhält bestehende Verbindungen. Widerrufen sperrt alle Registrierungen des Profils für diesen Dienst. Die PIN bleibt im Portal. Bei lokalen Programmen darf sich der Port zur erneuten Anmeldung ändern. Der Dienst bleibt über HTTPS erreichbar.
+Im Browser Dienst und Rückruf prüfen und persönlich anmelden. Einen bekannten Vorgang lesen. Pausieren erhält bestehende Verbindungen. Widerrufen sperrt alle Registrierungen des Profils für diesen Dienst. Die PIN bleibt im Portal. Bei lokalen Programmen darf sich der Port zur erneuten Anmeldung ändern. Der Dienst bleibt über HTTPS erreichbar.
 
 ## Persönliche Freigabe und Schreiben
 
@@ -72,7 +72,7 @@ Den Datenordner nur einer laufenden Instanz zuordnen. Bei einem Fehler zum Urspr
 
 ## Funktionsprüfung
 
-Die Beispieladresse ersetzen. Die folgenden Abfragen benötigen keine persönlichen Daten. Die letzte Abfrage prüft bei geschlossenem Registrierungsfenster die Ablehnung einer leeren Anfrage.
+Die Beispieladresse ersetzen. Die folgenden Abfragen benötigen keine persönlichen Daten. Die letzte Abfrage prüft die Ablehnung einer leeren Anfrage.
 
 ```sh
 base=https://relay.example.com
@@ -81,7 +81,7 @@ curl -fsS "$base/.well-known/oauth-protected-resource/mcp/atlassian"
 curl -sS -o /dev/null -w '%{http_code}\n' -H 'Content-Type: application/json' -d '{}' "$base/register"
 ```
 
-- **Betriebsmodus** · Direktbetrieb meldet `ready=true` und `mode=bridge`. Im Einrichtungsmodus steht `ready=false` mit `mode=setup`. Die Metadaten müssen die korrekte Dienstadresse und die erwarteten Scopes nennen. Für eigene Dienste die Kennung im Pfad anpassen. Die Registrierung muss geschlossen HTTP 403 liefern.
+- **Betriebsmodus** · Direktbetrieb meldet `ready=true` und `mode=bridge`. Im Einrichtungsmodus steht `ready=false` mit `mode=setup`. Die Metadaten müssen die korrekte Dienstadresse und die erwarteten Scopes nennen. Für eigene Dienste die Kennung im Pfad anpassen. Die leere Anfrage liefert HTTP 400, bei globaler Sperre HTTP 403.
 - **Anmeldung fehlgeschlagen** · Bei `invalid_redirect_uri` die Verbindungs-ID und externe WebUI-Adresse kontrollieren. Bei `invalid_grant` prüfen, ob der Anmeldevorgang abgelaufen ist, sich die Dienstrechte geändert haben oder der Client ein bereits rotiertes Token verwendet.
 - **Berechtigungen prüfen** · Die [Abnahme](README.md#abnahme) mit zwei getrennten Browserprofilen durchführen. Ein Ergebnis im Chat mit der Quelle vergleichen. Nur in einem ausdrücklich freigegebenen Testbereich schreiben.
 - **Neustart prüfen** · Nach einem Lesetest die [Nutzungsstatistik](README.md#statistik-richtig-lesen) prüfen. Im Wartungsfenster den Container neu starten, den Lesetest ohne erneute Registrierung wiederholen und die Zähler vergleichen. Nach Ablauf des ersten Zugriffstokens erneut lesen. Erneuerung und Widerruf je Verbindung prüfen.

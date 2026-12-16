@@ -545,7 +545,7 @@ function renderGuide(g, d) {
         const setting = d.clients[profile],
           local = profile === "local";
         const box = section(title);
-        const active = setting.until > Date.now();
+        const active = setting.enabled;
         text(
           box,
           local
@@ -569,21 +569,18 @@ function renderGuide(g, d) {
           input.placeholder = "https://client.example.com/oauth/callback";
           input.setAttribute("aria-label", "HTTPS-Rückruf des Clients");
           input.value = setting.uri || "";
-          input.readOnly = setting.enabled;
+          input.readOnly = !!setting.uri;
           box.append(input);
         }
         text(
           box,
           active
-            ? "Registrierung offen bis " +
-                new Date(setting.until).toLocaleTimeString("de-DE")
-            : setting.enabled
-              ? "Registrierung geschlossen. Bestehende Clients bleiben zugelassen."
-              : "Keine Freigabe.",
+            ? "Automatische Registrierung aktiv. Jede Person meldet sich selbst an."
+            : "Neue Registrierungen gesperrt.",
         );
         text(
           box,
-          "Pro Client-Typ kann jeweils ein Dienst neue Registrierungen annehmen. Im Zeitfenster können sich passende Clients registrieren. Die persönliche Anmeldung bleibt erforderlich.",
+          "Pausieren erhält bestehende Zugänge. Widerrufen beendet auch bestehende Zugänge dieses Typs für den Dienst.",
         );
         const status = item("p", "");
         status.setAttribute("role", "status");
@@ -622,7 +619,7 @@ function renderGuide(g, d) {
               }
             } catch {
               status.textContent =
-                "Freigabe fehlgeschlagen. Rückruf und offene Zeitfenster anderer Dienste prüfen.";
+                "Freigabe fehlgeschlagen. Rückruf und Dienststatus prüfen.";
             } finally {
               btn.disabled = false;
             }
@@ -633,15 +630,21 @@ function renderGuide(g, d) {
         actionButton(
           active ? "close" : "open",
           active
-            ? "Registrierung schließen"
-            : "Registrierung 10 Minuten öffnen",
+            ? "Registrierung pausieren"
+            : "Automatische Registrierung erlauben",
         );
-        if (setting.enabled) actionButton("revoke", "Zugänge widerrufen");
+        if (setting.configured) actionButton("revoke", "Zugänge widerrufen");
         box.append(status);
       }
     }
     if (g.webuiEnabled === false) return;
-    address("Verbindungs-ID in Open WebUI", "relay-" + d.id);
+    if (d.webuiCallback) {
+      address("Erwarteter Open-WebUI-Rückruf", d.webuiCallback);
+      address(
+        "Verbindungs-ID in Open WebUI",
+        new URL(d.webuiCallback).pathname.split("mcp:")[1].split("/")[0],
+      );
+    }
     const config = data.directory.find((x) => x.id === d.id);
     address(
       "OAuth-Scopes in Open WebUI",
@@ -1514,8 +1517,8 @@ $("discover").onclick = async () => {
       );
       card(
         "Registrierung",
-        h.registrationOpen ? "Offen" : "Geschlossen",
-        "Neue OAuth-Clients",
+        h.registrationOpen ? "Automatisch" : "Gesperrt",
+        "Nur zugelassene Rückrufe",
       );
       card(
         "Protokoll",

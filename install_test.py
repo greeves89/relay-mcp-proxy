@@ -47,21 +47,17 @@ class Wizard(unittest.TestCase):
         fields = dict(line.split('=', 1) for line in self.env.read_text().splitlines())
         self.assertEqual(self.env.stat().st_mode & 0o777, 0o600)
         self.assertEqual(len(base64.b64decode(fields['RELAY_STATE_KEY'])), 32)
-        self.assertEqual(fields['RELAY_REGISTRATION_OPEN'], 'false')
+        self.assertNotIn('RELAY_REGISTRATION_OPEN', fields)
         self.assertTrue(fields['WEBUI_REDIRECT_URI'].endswith('/mcp:relay-atlassian/callback'))
         self.assertNotIn(pin, out.getvalue())
         with self.assertRaises(FileExistsError):
             w.write_config('https://relay.example.com', 'https://chat.example.com', pin)
 
     @patch('install.run')
-    @patch('install.health')
-    def test_registration_closed_on_interrupt(self, health, run):
-        with patch('install.wait_for_enter', side_effect=KeyboardInterrupt):
-            with self.assertRaises(KeyboardInterrupt):
-                w.window()
-        self.assertIn('up', run.call_args_list[-1].args[0])
-        self.assertNotIn('-', run.call_args_list[-1].args[0])
-        self.assertTrue(run.call_args_list[0].kwargs['data'])
+    def test_legacy_registration_never_restarts(self, run):
+        with patch('sys.argv',['install.py','--register']), patch('install.os.umask'), patch('install.signal.signal'):
+            w.main()
+        self.assertFalse(any('up' in call.args[0] for call in run.call_args_list))
 
     def test_interactive_install(self):
         pin = '1234567890123456'

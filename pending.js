@@ -52,7 +52,7 @@ const app = application({
   oidc,
   backups,
   auditPath: "/data/admin-audit.json",
-  registrationOpen: process.env.RELAY_REGISTRATION_OPEN === "true",
+  registrationOpen: !!broker && process.env.RELAY_DCR_DISABLED !== "true",
   skillsPath: "/data/skills.json",
   statsPath: "/data/usage.json",
   bridge: broker,

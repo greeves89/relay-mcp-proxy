@@ -142,6 +142,7 @@ export function application({
         label: d.label,
         endpoint: origin + "/mcp/" + d.id,
         clients: bridge?.clientProfiles?.(d.id),
+        webuiCallback: bridge?.webuiCallback?.(d.id),
         callback: d.provider ? origin + d.provider.path : null,
         auth: d.auth,
         transport: d.transport,

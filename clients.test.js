@@ -27,32 +27,24 @@ test("Nur exakte Loopback-Adressen, lokale Pfade und echte Ports", () => {
     assert.equal(callbackType(u), null, u);
   assert.equal(callbackType(web), "web");
 });
-test("Zeitfenster, Trennung, Widerruf und keine Wiederbelebung", (t) => {
+test("Mehrere Dienste dauerhaft, Widerruf bleibt wirksam", (t) => {
   const db = openVault(":memory:", null, tenant);
   t.after(() => db.close());
-  let now = 1;
-  const policy = clientPolicy(db, () => now);
+  const policy = clientPolicy(db);
   const uri = "http://localhost:4000/callback";
-  assert.equal(policy.bind(uri), undefined);
-  policy.update("docs", "local", "open");
-  const c = policy.bind(uri);
-  assert.equal(c.service, "docs");
+  for (const id of ["docs", "other"]) policy.update(id, "local", "open");
+  const c = policy.bind("docs", uri);
   assert.ok(policy.valid(c));
-  assert.equal(policy.bind(web), undefined);
-  now += 601000;
-  assert.equal(policy.bind(uri), undefined);
-  assert.ok(policy.valid(c));
-  policy.update("other", "local", "open");
-  assert.equal(policy.bind(uri).service, "other");
+  assert.equal(policy.bind("other", uri).service, "other");
+  policy.update("docs", "local", "close");
+  assert.equal(policy.bind("docs", uri), undefined);
   assert.ok(policy.valid(c));
   policy.update("docs", "local", "revoke");
-  assert.ok(!policy.valid(c));
-  policy.update("other", "local", "close");
   policy.update("docs", "local", "open");
   assert.ok(!policy.valid(c));
   policy.update("docs", "web", "open", web);
-  assert.equal(policy.bind(web).service, "docs");
-  assert.equal(policy.bind(web + "2"), undefined);
+  assert.equal(policy.bind("docs", web).service, "docs");
+  assert.equal(policy.bind("docs", web + "2"), undefined);
   assert.throws(() =>
     policy.update("docs", "web", "open", "http://example.com/"),
   );
@@ -72,7 +64,7 @@ for (const [profile, uri] of [
 ]) {
   test(
     (uri.includes("1456") ? "Cline" : profile) +
-      " ohne WebUI: Admin-Fenster, Registrierung, Zustimmung, PKCE, Abruf und Sperre",
+      " ohne WebUI: Dauerfreigabe, Registrierung, Zustimmung, PKCE, Abruf und Sperre",
     async (t) => {
       const nonce = () => randomBytes(32).toString("base64url");
       const pin = String(randomInt(1e11, 1e12));
@@ -135,7 +127,7 @@ for (const [profile, uri] of [
         (await post(path, { profile, action: "open", uri })).status,
         401,
       );
-      assert.equal((await reg()).status, 403);
+      assert.equal((await reg()).status, profile === "local" ? 201 : 400);
       const admin = await post("/admin/login", { pin });
       const cookie = admin.headers.get("set-cookie").split(";")[0];
       const change = (action) => post(path, { profile, action, uri }, cookie);
@@ -178,7 +170,7 @@ for (const [profile, uri] of [
       assert.equal(location.searchParams.get("redirect_uri"), uri);
       const { client_id } = info;
       assert.equal((await change("close")).status, 200);
-      assert.equal((await reg()).status, 403);
+      assert.equal((await reg()).status, 400);
       const verifier = nonce(),
         state = nonce();
       const redirect_uri = uri
