@@ -1,3 +1,4 @@
+import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { randomBytes, createCipheriv, createDecipheriv } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
@@ -7,11 +8,16 @@ const groups = {
   "Jira.Read": [
     "getJiraIssue",
     "searchJiraIssuesUsingJql",
+    "listJiraProjects",
     "getVisibleJiraProjects",
     "getJiraProjectIssueTypesMetadata",
   ],
   "Confluence.Read": [
+    "getConfluenceContent",
+    "listConfluenceContent",
+    "searchConfluence",
     "getConfluencePage",
+    "listConfluenceSpaces",
     "getConfluenceSpaces",
     "getPagesInConfluenceSpace",
     "searchConfluenceUsingCql",
@@ -32,10 +38,29 @@ export async function dispatch(client, allowed, params) {
   if (params) {
     if (!allowed.has(params.name))
       throw new McpError(ErrorCode.InvalidParams, "Werkzeug nicht verfügbar");
-    return client.callTool({
+    const result = await client.callTool({
       name: params.name,
       arguments: params.arguments ?? {},
     });
+    // Bei Bereichslisten kann eine falsche Site wie ein fehlendes Produkt aussehen.
+    if (
+      result.isError &&
+      ["listConfluenceSpaces", "getConfluenceSpaces"].includes(params.name) &&
+      result.content?.some(
+        (item) => item.type === "text" && /\b404\b/.test(item.text),
+      )
+    ) {
+      return {
+        isError: true,
+        content: [
+          {
+            type: "text",
+            text: "HTTP 404 beim Abruf der Confluence-Bereiche. Prüfe, ob die ausgewählte Site Confluence enthält und dein Konto Zugriff hat.",
+          },
+        ],
+      };
+    }
+    return result;
   }
   const tools = [];
   let cursor;
@@ -48,17 +73,30 @@ export async function dispatch(client, allowed, params) {
   throw Error("Zu viele Ergebnisse");
 }
 
-export async function forward(url, token, allowed, params) {
-  const client = new Client({ name: "read-proxy", version: "0.1.0" });
-  const transport = new StreamableHTTPClientTransport(url, {
-    fetch: (target, init) =>
-      fetch(target, {
-        ...init,
-        redirect: "error",
-        signal: AbortSignal.timeout(30000),
-      }),
-    requestInit: { headers: { Authorization: "Bearer " + token } },
-  });
+export async function forward(url, token, allowed, params, kind = "http") {
+  const client = new Client({ name: "relay", version: "0.2.0" });
+  const request = (target, init = {}) => {
+    if (new URL(target).origin !== url.origin)
+      throw Error("Dienstursprung abweichend");
+    const headers = new Headers(init.headers);
+    if (token) headers.set("Authorization", "Bearer " + token);
+    return fetch(target, {
+      ...init,
+      headers,
+      redirect: "error",
+      signal: AbortSignal.any([
+        AbortSignal.timeout(30000),
+        ...(init.signal ? [init.signal] : []),
+      ]),
+    });
+  };
+  const transport =
+    kind === "sse"
+      ? new SSEClientTransport(url, {
+          fetch: request,
+          eventSourceInit: { fetch: request },
+        })
+      : new StreamableHTTPClientTransport(url, { fetch: request });
   try {
     await client.connect(transport);
     return await dispatch(client, allowed, params);
@@ -114,6 +152,9 @@ export async function store(db, key) {
     );
   }
   return {
+    has: async (id) =>
+      (await db.query("SELECT 1 FROM links WHERE person=$1", [id])).rows
+        .length > 0,
     save: (id, t) => serial(id, () => write(id, t)),
     remove: (id) =>
       serial(id, () => db.query("DELETE FROM links WHERE person=$1", [id])),

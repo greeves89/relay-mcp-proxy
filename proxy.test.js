@@ -61,3 +61,56 @@ test("Persönliche verschlüsselte Speicherung, Aktualisierung und Sperre", asyn
     await db.close();
   }
 });
+
+test("Rovo v2: Projekt- und Bereichslisten bleiben nach Rollen getrennt", async () => {
+  const api = {
+    listTools: async ({ cursor }) =>
+      cursor
+        ? {
+            tools: [
+              { name: "listConfluenceSpaces" },
+              { name: "createJiraIssue" },
+            ],
+          }
+        : { tools: [{ name: "listJiraProjects" }], nextCursor: "weiter" },
+  };
+  for (const [role, name] of [
+    ["Jira.Read", "listJiraProjects"],
+    ["Confluence.Read", "listConfluenceSpaces"],
+  ]) {
+    const { tools } = await dispatch(api, permissions([role]));
+    assert.deepEqual(tools, [{ name }]);
+  }
+});
+
+test("Confluence v2: gezielte Leseauswahl und verständlicher Fehler bei fehlender Site", async () => {
+  const names = [
+    "getConfluenceContent",
+    "listConfluenceContent",
+    "listConfluenceSpaces",
+    "searchConfluence",
+  ];
+  const api = {
+    listTools: async () => ({
+      tools: [...names, "createConfluencePage", "updateConfluenceContent"].map(
+        (name) => ({ name }),
+      ),
+    }),
+    callTool: async () => ({
+      isError: true,
+      content: [{ type: "text", text: "HTTP 404: private details" }],
+    }),
+  };
+  const allowed = permissions(["Confluence.Read"]);
+  assert.deepEqual(
+    (await dispatch(api, allowed)).tools.map((t) => t.name),
+    names,
+  );
+  for (const name of names) {
+    await assert.rejects(dispatch(api, permissions(["Jira.Read"]), { name }));
+  }
+  const result = await dispatch(api, allowed, { name: "listConfluenceSpaces" });
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /404.*Confluence.*Site/);
+  assert.doesNotMatch(result.content[0].text, /private details/);
+});

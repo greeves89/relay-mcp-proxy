@@ -5,3 +5,12 @@
 !register.js
 !server.js
 !identity.js
+
+!portal.js
+!portal-client.js
+!portal.css
+!index.html
+!pilot.js
+
+!services.js
+!appearance.js

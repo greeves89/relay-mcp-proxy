@@ -1,7 +1,7 @@
 {
-  "name": "atlassian-mcp-proxy",
-  "version": "0.1.0",
-  "description": "Persönlicher MCP-Zugriff auf Jira und Confluence über ein internes Gateway",
+  "name": "relay",
+  "version": "0.2.0",
+  "description": "Relay – persönliches Gateway für MCP-Dienste",
   "scripts": {
     "test": "node --test",
     "start": "node server.js"
@@ -11,8 +11,12 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "express": "^5.3.0",
     "express-rate-limit": "^8.7.6",
+    "ipaddr.js": "^2.2.0",
     "jose": "^6.3.1",
-    "pg": "^8.23.1"
+    "lucide": "^0.468.0",
+    "parse5": "^7.3.0",
+    "pg": "^8.23.1",
+    "postcss": "^8.5.35"
   },
   "type": "module",
   "engines": {

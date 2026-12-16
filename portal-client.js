@@ -1,0 +1,552 @@
+"use strict";
+const $ = (id) => document.getElementById(id);
+lucide.createIcons();
+let selected = "atlassian",
+  theme,
+  data = null,
+  tools = false,
+  seq = 0,
+  pilot = false;
+function message(s = "") {
+  $("alert").hidden = !s;
+  $("alert").textContent = s;
+}
+function item(tag, value, cls = "") {
+  const e = document.createElement(tag);
+  e.className = cls;
+  e.textContent = value;
+  return e;
+}
+function entries() {
+  const list = $("items");
+  list.replaceChildren();
+  $("history").setAttribute("aria-pressed", String(!tools));
+  $("catalog").setAttribute("aria-pressed", String(tools));
+  $("filter").hidden = tools;
+  if (!data) return;
+  if (tools) {
+    for (const name of data.tools || []) list.append(item("div", name, "tool"));
+    if (!list.children.length)
+      list.append(
+        item(
+          "p",
+          data.tools
+            ? "Keine freigegebenen Werkzeuge gefunden."
+            : "Prüfe die Verbindung, um den aktuellen Katalog abzurufen.",
+          "empty",
+        ),
+      );
+    return;
+  }
+  for (const e of data.events) {
+    if ($("filter").value && $("filter").value !== e.result) continue;
+    const row = item("div", "", "entry");
+    row.append(
+      item("span", new Date(e.time).toLocaleTimeString("de-DE"), "time"),
+      item("b", e.tool === "list" ? "Werkzeugliste abgerufen" : e.tool),
+      item(
+        "span",
+        (data.services.find((s) => s.id === e.service)?.label || e.service) +
+          " · " +
+          e.source,
+        "note",
+      ),
+      item(
+        "span",
+        e.result === "ok" ? "Erfolgreich" : e.result,
+        "tag" + (e.result === "ok" ? "" : " bad"),
+      ),
+      item("span", e.ms ? e.ms + " ms" : "–", "note"),
+    );
+    list.append(row);
+  }
+  if (!list.children.length)
+    list.append(
+      item("p", "Keine passenden Vorgänge in den letzten 24 Stunden.", "empty"),
+    );
+}
+function paint() {
+  $("login").hidden = !!data;
+  $("desk").hidden = $("logout").hidden = !data;
+  $("setup").hidden = $("design").hidden = !data?.admin;
+  if (!data?.admin) {
+    $("guide").close();
+    $("instructions").replaceChildren();
+    $("target").replaceChildren();
+    $("target").onchange = null;
+  }
+  if (!data?.admin) $("editor").close();
+  if (!data) {
+    $("items").replaceChildren();
+    $("chart").replaceChildren();
+    return;
+  }
+  $("services").replaceChildren(
+    ...data.services.map((s) => {
+      const button = item("button", s.label);
+      button.setAttribute("aria-pressed", String(s.id === selected));
+      button.onclick = () => {
+        selected = s.id;
+        tools = false;
+        message();
+        $("token").value = "";
+        $("copy").textContent = "MCP-Adresse kopieren";
+        data = { ...data, ...s };
+        paint();
+      };
+      return button;
+    }),
+  );
+  $("service").textContent = data.label || "Kein Dienst zugewiesen";
+  $("tokenForm").hidden = data.auth !== "bearer";
+  $("link").href = "/connect/" + selected;
+  $("stamp").textContent = "Stand " + new Date().toLocaleTimeString("de-DE");
+  $("badge").textContent = data.connected
+    ? data.auth === "none"
+      ? "Öffentlich"
+      : "Konto verknüpft"
+    : "Nicht verbunden";
+  $("detail").textContent =
+    (data.pilot ? "Einzeltest · " : "") +
+    (data.connected
+      ? data.tools
+        ? data.tools.length + " Werkzeuge beim letzten Test"
+        : "Werkzeugliste noch nicht geprüft."
+      : selected
+        ? "Verbinde dein persönliches Konto."
+        : "Bitte prüfe deine Rollen.");
+  $("tests").hidden = !data.tools || selected !== "atlassian";
+  $("jira").hidden = !data.roles.includes("Jira.Read");
+  $("confluence").hidden = !data.roles.includes("Confluence.Read");
+  $("check").hidden = !data.connected;
+  $("link").hidden = data.connected || data.auth !== "oauth";
+  $("copy").hidden = !data.endpoint;
+  $("retention").textContent =
+    "Bis zu 100 eigene Vorgänge · Sitzung bis " +
+    new Date(data.until).toLocaleTimeString("de-DE", {
+      hour: "2-digit",
+      minute: "2-digit",
+    }) +
+    " Uhr";
+  $("total").textContent = data.events.length;
+  $("success").textContent = data.events.filter(
+    (e) => e.result === "ok",
+  ).length;
+  $("failed").textContent = data.events.filter((e) => e.result !== "ok").length;
+  const buckets = Array.from({ length: 24 }, () => [0, 0]);
+  for (const e of data.events) {
+    const i = Math.min(
+      23,
+      Math.max(0, 23 - Math.floor((Date.now() - e.time) / 3600000)),
+    );
+    buckets[i][e.result === "ok" ? 0 : 1]++;
+  }
+  const max = Math.max(1, ...buckets.map(([a, b]) => a + b));
+  $("chart").replaceChildren();
+  for (const [a, b] of buckets) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 16 58");
+    svg.setAttribute("preserveAspectRatio", "none");
+    const title = document.createElementNS(svg.namespaceURI, "title");
+    title.textContent = a + " erfolgreich, " + b + " Fehler oder Ablehnungen";
+    svg.append(title);
+    let y = 58;
+    for (const [v, color] of [
+      [a, "var(--mint)"],
+      [b, "#dc7844"],
+      [a + b ? 0 : max / 16, "#c9dcd5"],
+    ]) {
+      if (!v) continue;
+      const r = document.createElementNS(svg.namespaceURI, "rect");
+      const h = (v * 56) / max;
+      y -= h;
+      for (const [k, val] of Object.entries({
+        y,
+        width: 16,
+        height: h,
+        rx: 2,
+        fill: color,
+      }))
+        r.setAttribute(k, val);
+      svg.append(r);
+    }
+    $("chart").append(svg);
+  }
+  entries();
+}
+async function refresh() {
+  const ticket = ++seq;
+  try {
+    const r = await fetch("/portal/status", { cache: "no-store" });
+    if (!r.ok && r.status !== 401) throw Error();
+    const obj = r.ok ? await r.json() : null;
+    if (seq !== ticket) return;
+    if (obj) {
+      const service =
+        obj.services.find((s) => s.id === selected) || obj.services[0];
+      selected = service?.id;
+      data = { ...obj, ...service };
+    } else data = null;
+    paint();
+  } catch {
+    if (ticket === seq) {
+      data = null;
+      paint();
+      message("Status nicht erreichbar. Bitte Seite neu laden.");
+    }
+  }
+}
+$("history").onclick = () => {
+  tools = false;
+  entries();
+};
+$("catalog").onclick = () => {
+  tools = true;
+  entries();
+};
+$("filter").onchange = entries;
+$("refresh").onclick = () => {
+  message();
+  refresh();
+};
+$("copy").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(data.endpoint);
+    $("copy").textContent = "Adresse kopiert";
+  } catch {
+    message(data.endpoint);
+  }
+};
+for (const id of ["check", "logout"])
+  $(id).onclick = async () => {
+    $(id).disabled = true;
+    message();
+    try {
+      const r = await fetch(
+        "/portal/" + id + (id === "check" ? "/" + selected : ""),
+        { method: "POST" },
+      );
+      if (!r.ok)
+        message(
+          r.status === 429
+            ? "Bitte warte vor der nächsten Prüfung fünf Sekunden."
+            : id === "logout"
+              ? "Abmeldung fehlgeschlagen."
+              : "Prüfung fehlgeschlagen. Bitte melde dich erneut an.",
+        );
+      else if (id === "check") tools = true;
+      else location.replace("/");
+    } catch {
+      message("Keine Verbindung zum Portal.");
+    } finally {
+      await refresh();
+      $(id).disabled = false;
+    }
+  };
+async function init() {
+  try {
+    theme = await (await fetch("/theme")).json();
+    apply(document.documentElement, theme);
+    pilot = (await (await fetch("/mode")).json()).pilot;
+    $("signin").textContent = pilot
+      ? "Mit Atlassian anmelden"
+      : "Mit Microsoft anmelden";
+    $("hint").textContent = pilot
+      ? "Einzeltest · Die Verbindung endet mit deiner Sitzung."
+      : "Die Sitzung endet nach 30 Minuten.";
+    await refresh();
+    setInterval(() => {
+      if (data && !document.hidden) refresh();
+    }, 15000);
+  } catch {
+    message("Das Portal ist gerade nicht erreichbar.");
+  }
+}
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted) refresh();
+});
+init();
+for (const id of ["jira", "confluence"])
+  $(id).onclick = async () => {
+    $("jira").disabled = $("confluence").disabled = true;
+    const status = $(id + "Status");
+    status.textContent = "Prüfe …";
+    try {
+      const r = await fetch("/portal/test/" + id, { method: "POST" });
+      status.textContent = r.ok
+        ? (await r.json()).answer
+        : r.status === 429
+          ? "Kurz warten und erneut prüfen"
+          : "Prüfung nicht verfügbar";
+    } catch {
+      status.textContent = "Verbindung unterbrochen";
+    } finally {
+      $("jira").disabled = $("confluence").disabled = false;
+      await refresh();
+    }
+  };
+
+function apply(el, { accent, font }) {
+  const luminance = accent
+    .slice(1)
+    .match(/../g)
+    .reduce((sum, c, i) => {
+      const v = parseInt(c, 16) / 255;
+      return (
+        sum +
+        [0.2126, 0.7152, 0.0722][i] *
+          (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+      );
+    }, 0);
+  el.style.setProperty("--mint", accent);
+  el.style.setProperty("--on", luminance > 0.179 ? "black" : "white");
+  el.style.setProperty("--family", JSON.stringify(font));
+}
+function preview() {
+  $("hex").textContent = $("accent").value.toUpperCase();
+  apply($("sample"), { accent: $("accent").value, font: $("family").value });
+}
+function showDesign(d) {
+  $("accent").value = d.accent;
+  $("family").value = d.font;
+  $("palette").replaceChildren(
+    ...(d.choices || []).map((color) => {
+      const b = item("button", "");
+      b.style.backgroundColor = color;
+      b.title = color;
+      b.setAttribute("aria-label", color);
+      b.onclick = () => {
+        $("accent").value = color;
+        preview();
+      };
+      return b;
+    }),
+  );
+  $("fonts").replaceChildren(
+    ...(d.families || []).map((f) => item("option", f)),
+  );
+  preview();
+}
+$("accent").oninput = $("family").oninput = preview;
+$("design").onclick = () => {
+  $("info").textContent = "";
+  showDesign(theme);
+  $("editor").showModal();
+};
+$("close").onclick = () => $("editor").close();
+$("reset").onclick = () => {
+  showDesign({ accent: "#bec323", font: "Torus-Regular" });
+  $("info").textContent = "Standard in der Vorschau.";
+};
+async function post(path, values) {
+  const r = await fetch("/portal/" + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(values),
+  });
+  if (!r.ok)
+    throw Error(
+      {
+        401: "Bitte erneut anmelden.",
+        403: "Keine Berechtigung.",
+        400: "Bitte überprüfe deine Eingaben.",
+        422: "Keine Gestaltung erkannt. Öffentliche HTTPS-Website prüfen oder Werte selbst setzen.",
+        429: "Zu viele Versuche. Bitte warte eine Minute.",
+      }[r.status] || "Anfrage fehlgeschlagen.",
+    );
+  return r.status === 204 ? null : r.json();
+}
+$("scan").onsubmit = async (e) => {
+  e.preventDefault();
+  $("info").textContent = "Website wird geprüft …";
+  const button = $("scan").querySelector("button");
+  button.disabled = $("save").disabled = true;
+  try {
+    const d = await post("design/scan", { url: $("website").value.trim() });
+    showDesign({
+      ...d,
+      accent: d.choices.length ? d.accent : theme.accent,
+      font: d.families.length ? d.font : theme.font,
+    });
+    $("info").textContent =
+      d.choices.length +
+      " Farben und " +
+      d.families.length +
+      " Schriften erkannt. Fehlende Werte bleiben unverändert.";
+  } catch (err) {
+    $("info").textContent = err.message;
+  } finally {
+    button.disabled = $("save").disabled = false;
+  }
+};
+$("save").onclick = async () => {
+  $("save").disabled = true;
+  try {
+    theme = await post("design/save", {
+      accent: $("accent").value,
+      font: $("family").value.trim(),
+    });
+    apply(document.documentElement, theme);
+    $("editor").close();
+    message("Erscheinungsbild gespeichert.");
+  } catch (err) {
+    $("info").textContent = err.message;
+  } finally {
+    $("save").disabled = false;
+  }
+};
+$("tokenForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const token = $("token").value;
+  $("token").value = "";
+  try {
+    await post("token/" + selected, { token });
+    message("Token gespeichert.");
+    await refresh();
+  } catch (err) {
+    message(err.message);
+  }
+};
+
+$("dismiss").onclick = () => $("guide").close();
+$("setup").onclick = async () => {
+  try {
+    const r = await fetch("/portal/setup");
+    if (!r.ok) throw Error();
+    const guide = await r.json();
+    if (!data?.admin) return;
+    $("target").replaceChildren(
+      ...guide.services.map((s) => {
+        const o = item("option", s.label);
+        o.value = s.id;
+        return o;
+      }),
+    );
+    $("target").value = selected || guide.services[0].id;
+    $("target").onchange = () =>
+      renderGuide(
+        guide,
+        guide.services.find((d) => d.id === $("target").value),
+      );
+    $("target").onchange();
+    $("guide").showModal();
+    $("guide").scrollTop = 0;
+  } catch {
+    message("Einrichtung nicht verfügbar. Bitte prüfe deine Adminrolle.");
+  }
+};
+function renderGuide(g, d) {
+  const out = $("instructions");
+  out.replaceChildren();
+  $("copied").textContent = "";
+  function address(label, value) {
+    const line = item("div", "", "address"),
+      copy = item("button", "Kopieren");
+    const field = item("input", "");
+    field.value = value;
+    field.readOnly = true;
+    field.setAttribute("aria-label", label);
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(value);
+        copy.textContent = "Kopiert";
+      } catch {
+        field.select();
+        copy.textContent = "Markiert";
+      }
+    };
+    line.append(field, copy);
+    out.append(item("b", label), line);
+  }
+  function section(title, open = false) {
+    const el = item("details", "");
+    el.open = open;
+    el.append(item("summary", title));
+    out.append(el);
+    return el;
+  }
+  const text = (box, s) => box.append(item("p", s));
+  address("Server-URL für den MCP-Client", d.endpoint);
+  if (d.callback) {
+    address("OAuth-Rückruf beim Dienst", d.callback);
+    if (d.id === "atlassian") {
+      address("Relay-Ursprung für die Domainfreigabe", g.origin);
+      text(
+        out,
+        "In der Atlassian-Administration die Organisation und unter Connectors den MCP-Server wählen. In den Domain-Einstellungen die Relay-Domain für den angegebenen Rückruf freigeben. Bei der OAuth-Registrierung exakt die Rückrufadresse verwenden. Relay kann die Freigabe nicht selbst erteilen oder prüfen.",
+      );
+    } else
+      text(
+        out,
+        "Den exakten Rückruf beim OAuth-Anbieter registrieren. Die App muss den Authorization-Code-Flow mit PKCE unterstützen.",
+      );
+  }
+  const auth = section("1 · Zugriff und Rollen", true);
+  text(
+    auth,
+    d.auth === "oauth"
+      ? "Jede Person meldet sich in Relay an und verbindet unter diesem Dienst ihr eigenes Konto."
+      : d.auth === "bearer"
+        ? "Jede Person hinterlegt in Relay ihr eigenes Dienst-Token. Die Nutzung ist auf maximal 24 Stunden begrenzt."
+        : "Der Zieldienst verlangt keine Anmeldung. Relay prüft die Identität und Rollen trotzdem.",
+  );
+  text(
+    auth,
+    "Diese Rollen in Entra anlegen und zuweisen. Relay.Admin verwaltet das Erscheinungsbild und sieht die Einrichtung. Dienstzugriff erfordert eine passende Rolle.",
+  );
+  for (const [role, names] of Object.entries(d.grants)) {
+    auth.append(item("b", role));
+    text(auth, names.join(" · "));
+  }
+  const web = section("2 · Open WebUI");
+  text(
+    web,
+    "Als Admin unter Einstellungen → Integrationen → Tools eine Verbindung hinzufügen. In älteren Versionen heißt der Bereich Externe Tools. Je Dienst einen eigenen Eintrag anlegen.",
+  );
+  text(
+    web,
+    "Typ MCP (Streamable HTTP) wählen, die Server-URL oben einfügen und den Zugriff auf die berechtigten Gruppen beschränken.",
+  );
+  text(
+    web,
+    "Für OAuth 2.1 (Static) eine eigene Client-App in Entra registrieren. Der App den unten angegebenen delegierten Scope geben. Die von Open WebUI angezeigte Redirect-URI bei dieser Client-App hinterlegen. Client-ID und Secret nur in Open WebUI eintragen. Discovery prüfen, Client registrieren und speichern.",
+  );
+  text(
+    web,
+    "Bei vorhandener Entra-Anmeldung ist auch OAuth möglich, sofern das persönliche Zugriffstoken für die Relay-API ausgestellt ist und Scope und Rollen enthält. Keinen gemeinsamen Bearer verwenden.",
+  );
+  const other = section("Andere MCP-Clients");
+  text(
+    other,
+    "Streamable HTTP und die Server-URL verwenden. Mit einem registrierten OAuth-Client ein delegiertes Entra-Zugriffstoken für den Scope unten beziehen und als persönlichen Bearer senden. Den Client-Rückruf in dessen eigener App registrieren. Relay stellt keine Tokens aus.",
+  );
+  const ids = section("Entra-Adressen und Scope");
+  for (const [key, value] of [
+    ["Aussteller", g.issuer],
+    ["Delegierter Scope", g.scope],
+    ["Relay-Webanmeldung", g.identity],
+  ]) {
+    address(key, value);
+    ids.append(out.lastChild.previousSibling, out.lastChild);
+  }
+  const test = section("3 · Funktion prüfen");
+  text(
+    test,
+    "In Relay die Verbindung prüfen. Danach in einem neuen Chat den Dienst aktivieren, ein freigegebenes Lesewerkzeug aufrufen und den zurückgegebenen Datensatz mit der Quelle vergleichen. Im Verlauf muss ein MCP-Aufruf unter dem eigenen Konto erscheinen. Mit einem zweiten Konto die Trennung prüfen.",
+  );
+  text(
+    test,
+    "Bei 401 Anmeldung, Aussteller, Zielgruppe und Scope prüfen. Bei 403 Dienstrolle und erlaubten Ursprung prüfen. Fehlen Werkzeuge, die Freigabeliste mit dem Katalog des Anbieters vergleichen.",
+  );
+  const more = section("Betrieb und Grenzen");
+  text(
+    more,
+    "Weitere Dienste über die Datei RELAY_CONFIG auf dem Server hinterlegen und Relay neu starten. Zieladresse, Rollen und Werkzeugnamen werden dort gepflegt. Der gewählte Dienst nutzt " +
+      (d.transport === "sse" ? "SSE" : "Streamable HTTP") +
+      ". Relay vermittelt Werkzeuglisten und Aufrufe. Lokale stdio-Prozesse, Prompts und Ressourcen werden nicht vermittelt.",
+  );
+  text(
+    more,
+    "Das Erscheinungsbild gilt für alle. Der persönliche Verlauf zeigt bis zu 100 eigene Vorgänge der letzten 24 Stunden und wird beim Neustart geleert.",
+  );
+}

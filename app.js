@@ -1,3 +1,4 @@
+import { portal } from "./portal.js";
 import express from "express";
 import { rateLimit } from "express-rate-limit";
 import { createHash, randomBytes } from "node:crypto";
@@ -9,7 +10,8 @@ import {
   McpError,
   ErrorCode,
 } from "@modelcontextprotocol/sdk/types.js";
-import { permissions } from "./proxy.js";
+import { access, legacy } from "./services.js";
+import { appearance } from "./appearance.js";
 
 const random = () => randomBytes(32).toString("base64url");
 const cookie = "__Host-mcp";
@@ -23,7 +25,12 @@ export function application({
   rovo,
   relay,
   audit,
+  pilot = false,
+  services = new Map(),
+  settings,
 }) {
+  const directory = new Map(services);
+  if (rovo) directory.set("atlassian", legacy(rovo, relay));
   const app = express(),
     states = new Map();
   app.disable("x-powered-by");
@@ -31,8 +38,11 @@ export function application({
     res.set({
       "Cache-Control": "no-store",
       "Referrer-Policy": "no-referrer",
-      "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+      "Content-Security-Policy":
+        "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'",
     });
+    if (pilot && req.headers.host !== new URL(origin).host)
+      return res.sendStatus(403);
     if (req.headers.origin && req.headers.origin !== origin)
       return res.sendStatus(403);
     next();
@@ -47,7 +57,42 @@ export function application({
     }),
   );
   app.use(rateLimit({ limit: 600, windowMs: 60000 }));
-  function start(res, provider, person) {
+  const ui = portal(app, {
+    origin,
+    links,
+    rovo,
+    relay,
+    pilot,
+    audit,
+    directory,
+  });
+  appearance(app, settings);
+  app.get("/portal/setup", (req, res) => {
+    if (!req.person.roles.includes("Relay.Admin") || pilot)
+      return res.sendStatus(403);
+    res.json({
+      origin,
+      issuer,
+      scope: "api://" + entra.id + "/Mcp.Read",
+      identity: origin + entra.path,
+      services: Array.from(directory.values(), (d) => ({
+        id: d.id,
+        label: d.label,
+        endpoint: origin + "/mcp/" + d.id,
+        callback: d.provider ? origin + d.provider.path : null,
+        auth: d.auth,
+        transport: d.transport,
+        grants: d.grants,
+      })),
+    });
+  });
+  function start(
+    res,
+    provider,
+    person,
+    loginOnly = false,
+    serviceId = "atlassian",
+  ) {
     for (const [k, v] of states) if (v.until < Date.now()) states.delete(k);
     if (states.size >= 1000) return res.sendStatus(429);
     const state = random(),
@@ -56,6 +101,8 @@ export function application({
       nonce = random();
     states.set(state, {
       person,
+      loginOnly,
+      serviceId,
       browser,
       verifier,
       nonce,
@@ -72,12 +119,33 @@ export function application({
       state,
       code_challenge_method: "S256",
       code_challenge: createHash("sha256").update(verifier).digest("base64url"),
-      ...(provider === entra ? { nonce } : { resource: rovo.resource }),
+      ...(provider === entra
+        ? { nonce }
+        : provider.resource
+          ? { resource: provider.resource }
+          : {}),
     });
     res.redirect(url.href);
   }
-  app.get("/connect", (_, res) => start(res, entra));
-  for (const provider of [entra, rovo])
+  app.get(["/login", "/connect", "/connect/:service"], (req, res) => {
+    const sid = req.params.service || "atlassian";
+    if (pilot)
+      return start(res, rovo, {
+        id: random(),
+        roles: [
+          "Jira.Read",
+          "Confluence.Read",
+          ...Array.from(services.values()).map((s) => "Pilot." + s.id),
+        ],
+      });
+    if (req.path !== "/login" && !directory.get(sid)?.provider)
+      return res.sendStatus(404);
+    start(res, entra, null, req.path === "/login", sid);
+  });
+  for (const provider of [
+    entra,
+    ...Array.from(directory.values(), (s) => s.provider).filter(Boolean),
+  ])
     app.get(provider.path, async (req, res) => {
       const { code, state } = req.query;
       const flow = states.get(state);
@@ -98,18 +166,48 @@ export function application({
       });
       if (provider === entra) {
         const identity = await verify(tokens.id_token, flow.nonce);
-        return start(res, rovo, identity.id);
+        if (flow.loginOnly) {
+          res.clearCookie(cookie, opts);
+          return ui.login(req, res, identity);
+        }
+        const service = directory.get(flow.serviceId);
+        if (!service?.allow(identity.roles).size) return res.sendStatus(403);
+        return start(res, service.provider, identity, false, service.id);
       }
-      await links.save(flow.person, tokens);
+      await links.save(
+        directory.get(flow.serviceId).key(flow.person.id),
+        tokens,
+      );
       res.clearCookie(cookie, opts);
-      res.send("Konto verbunden. Dieses Fenster kann geschlossen werden.");
+      ui.record(
+        flow.person.id,
+        "Verbindung",
+        "ok",
+        0,
+        "Portal",
+        flow.serviceId,
+      );
+      return ui.login(req, res, flow.person);
     });
+  app.get("/.well-known/oauth-protected-resource/mcp/:service", (req, res) => {
+    if (!directory.has(req.params.service)) return res.sendStatus(404);
+    res.json({
+      resource: origin + "/mcp/" + req.params.service,
+      authorization_servers: [issuer],
+      scopes_supported: ["api://" + entra.id + "/Mcp.Read"],
+    });
+  });
   app.use("/mcp", async (req, res, next) => {
+    const sid = req.path.split("/")[1];
+    const suffix = sid && sid !== "link" ? "/" + sid : "";
+    req.service = directory.get(suffix ? sid : "atlassian");
+    if (!req.service) return res.sendStatus(404);
     try {
       const match = /^Bearer ([^ ]+)$/i.exec(req.headers.authorization ?? "");
       if (!match) throw Error();
       req.identity = await verify(match[1]);
-      if (!permissions(req.identity.roles).size) return res.sendStatus(403);
+      if (!req.service.allow(req.identity.roles).size)
+        return res.sendStatus(403);
       next();
     } catch {
       res
@@ -117,55 +215,70 @@ export function application({
           "WWW-Authenticate",
           'Bearer resource_metadata="' +
             origin +
-            '/.well-known/oauth-protected-resource/mcp"',
+            "/.well-known/oauth-protected-resource/mcp" +
+            suffix +
+            '"',
         )
         .sendStatus(401);
     }
   });
-  app.delete("/mcp/link", async (req, res) => {
-    await links.remove(req.identity.id);
+  app.delete(["/mcp/link", "/mcp/:service/link"], async (req, res) => {
+    await links.remove(req.service.key(req.identity.id));
     res.sendStatus(204);
   });
-  app.post("/mcp", express.json({ limit: "1mb" }), async (req, res) => {
-    const { id, roles } = req.identity;
-    const allowed = permissions(roles);
-    const server = new Server(
-      { name: "read-proxy", version: "0.1.0" },
-      { capabilities: { tools: {} } },
-    );
-    async function run(params) {
-      const tool = params?.name;
-      if (tool !== undefined && !allowed.has(tool)) {
-        audit(id, "unbekannt", "abgelehnt");
-        throw new McpError(ErrorCode.InvalidParams, "Werkzeug nicht verfügbar");
+  app.post(
+    ["/mcp", "/mcp/:service"],
+    express.json({ limit: "1mb" }),
+    async (req, res) => {
+      const { id, roles } = req.identity;
+      const allowed = req.service.allow(roles);
+      const server = new Server(
+        { name: "Relay", version: "0.2.0" },
+        { capabilities: { tools: {} } },
+      );
+      async function run(params) {
+        const started = Date.now();
+        const audit = (id, tool, result) =>
+          ui.record(
+            id,
+            tool,
+            result,
+            Date.now() - started,
+            "MCP",
+            req.service.id,
+          );
+        const tool = params?.name;
+        if (tool !== undefined && !allowed.has(tool)) {
+          audit(id, "unbekannt", "abgelehnt");
+          throw new McpError(
+            ErrorCode.InvalidParams,
+            "Werkzeug nicht verfügbar",
+          );
+        }
+        try {
+          const token = await access(req.service, links, id);
+          const result = await req.service.relay(token, allowed, params);
+          audit(id, tool ?? "list", result.isError ? "Fehler" : "ok");
+          return result;
+        } catch {
+          audit(id, tool ?? "list", "Fehler");
+          throw new McpError(
+            ErrorCode.InternalError,
+            "Zugriff fehlgeschlagen. Verbindung unter " + origin + "/ prüfen.",
+          );
+        }
       }
-      try {
-        const token = await links.access(id, (refresh_token) =>
-          rovo.exchange({ grant_type: "refresh_token", refresh_token }),
-        );
-        const result = await relay(token, allowed, params);
-        audit(id, tool ?? "list", result.isError ? "Fehler" : "ok");
-        return result;
-      } catch {
-        audit(id, tool ?? "list", "Fehler");
-        throw new McpError(
-          ErrorCode.InternalError,
-          "Zugriff fehlgeschlagen. Verbindung unter " +
-            origin +
-            "/connect prüfen.",
-        );
-      }
-    }
-    server.setRequestHandler(ListToolsRequestSchema, () => run());
-    server.setRequestHandler(CallToolRequestSchema, (r) => run(r.params));
-    const transport = new StreamableHTTPServerTransport({
-      sessionIdGenerator: undefined,
-      enableJsonResponse: true,
-    });
-    res.on("close", () => server.close().catch(() => {}));
-    await server.connect(transport);
-    await transport.handleRequest(req, res, req.body);
-  });
+      server.setRequestHandler(ListToolsRequestSchema, () => run());
+      server.setRequestHandler(CallToolRequestSchema, (r) => run(r.params));
+      const transport = new StreamableHTTPServerTransport({
+        sessionIdGenerator: undefined,
+        enableJsonResponse: true,
+      });
+      res.on("close", () => server.close().catch(() => {}));
+      await server.connect(transport);
+      await transport.handleRequest(req, res, req.body);
+    },
+  );
   app.all("/mcp", (_, res) => res.sendStatus(405));
   app.use((err, req, res, next) => {
     if (!res.headersSent) res.sendStatus(err.status === 400 ? 400 : 502);

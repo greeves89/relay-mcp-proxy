@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Relay</title>
+    <link rel="stylesheet" href="/portal.css" />
+    <script defer src="/icons.js"></script>
+    <script defer src="/portal-client.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="wrap bar">
+        <div class="brand"><i data-lucide="waypoints"></i>Relay</div>
+        <div class="right">
+          <span class="pill"
+            ><i data-lucide="shield-check"></i> Persönlicher Zugang</span
+          ><button hidden id="logout" title="Abmelden" aria-label="Abmelden">
+            <i data-lucide="log-out"></i>
+          </button>
+        </div>
+      </div>
+    </header>
+    <main class="wrap">
+      <p id="alert" role="status" hidden></p>
+      <section id="login" hidden>
+        <div class="intro">
+          <small>MCP &nbsp; / &nbsp; GATEWAY</small>
+          <h1>Deine Dienste.<br />Ein Zugang.</h1>
+          <p>
+            Prüfe deine Verbindung, sieh verfügbare Werkzeuge und verfolge,
+            welche Anfragen über dein Konto laufen.
+          </p>
+          <a class="primary" id="signin" href="/login">Anmelden</a>
+          <p class="note" id="hint"></p>
+        </div>
+        <div class="map" aria-hidden="true">
+          <div class="topline">VERBINDUNGSWEG <i data-lucide="route"></i></div>
+          <svg viewBox="0 0 460 280" class="path">
+            <path
+              d="M230 46 V86 Q230 108 208 108 H119 Q97 108 97 130 V210 M230 46 V86 Q230 108 252 108 H341 Q363 108 363 130 V210"
+            />
+            <path
+              class="dash"
+              d="M230 46 V86 Q230 108 208 108 H119 Q97 108 97 130 V210 M230 46 V86 Q230 108 252 108 H341 Q363 108 363 130 V210"
+            />
+          </svg>
+          <div class="node hub"><i data-lucide="waypoints"></i>Relay</div>
+          <div class="node left"><i data-lucide="book-open"></i>Wissen</div>
+          <div class="node end"><i data-lucide="layers"></i>Projekte</div>
+          <div class="footline">
+            <i data-lucide="lock-keyhole"></i> Persönliche Anmeldung über OAuth
+          </div>
+        </div>
+      </section>
+      <section id="desk" hidden>
+        <div class="row heading">
+          <div>
+            <small>MEIN KONTO</small>
+            <h1>Übersicht</h1>
+          </div>
+          <div class="right">
+            <button id="setup" hidden>
+              <i data-lucide="book-open"></i> Einrichtung</button
+            ><button id="design" hidden>
+              <i data-lucide="palette"></i> Erscheinungsbild</button
+            ><span class="note" id="stamp"></span
+            ><button id="refresh" aria-label="Aktualisieren">
+              <i data-lucide="refresh-cw"></i>
+            </button>
+          </div>
+        </div>
+        <div id="services"></div>
+        <div class="grid">
+          <article class="connection">
+            <div class="row">
+              <i data-lucide="waypoints"></i><span id="badge"></span>
+            </div>
+            <h2 id="service"></h2>
+            <form hidden id="tokenForm">
+              <input
+                type="password"
+                id="token"
+                autocomplete="off"
+                required
+                placeholder="Persönliches Token"
+                aria-label="Persönliches Token"
+              /><button>Für 24 h speichern</button>
+            </form>
+            <p id="detail"></p>
+            <button id="check">Verbindung prüfen</button
+            ><a id="link" hidden class="primary" href="/connect"
+              >Konto verbinden</a
+            >
+          </article>
+          <article class="summary">
+            <div class="row">
+              <h2>Aktivität</h2>
+              <span class="note">Letzte 24 Stunden</span>
+            </div>
+            <div class="stats">
+              <div><strong id="total"></strong>Vorgänge</div>
+              <div><strong id="success"></strong>Erfolgreich</div>
+              <div><strong id="failed"></strong>Fehler</div>
+            </div>
+            <div class="chart" id="chart"></div>
+            <div class="row note">
+              <span>−24 h</span><span>−12 h</span><span>Jetzt</span>
+            </div>
+          </article>
+        </div>
+        <div class="tests" hidden id="tests">
+          <div>
+            <b>Lesetest</b>
+            <div class="note">
+              Pro Test höchstens einen Eintrag anfordern. Inhalte bleiben
+              ausgeblendet.
+            </div>
+          </div>
+          <div>
+            <button id="jira">Jira prüfen</button
+            ><span class="note" role="status" id="jiraStatus"></span>
+          </div>
+          <div>
+            <button id="confluence">Confluence prüfen</button
+            ><span class="note" role="status" id="confluenceStatus"></span>
+          </div>
+        </div>
+        <article class="log">
+          <div class="row controls">
+            <nav>
+              <button id="history" aria-pressed="true">Verlauf</button
+              ><button id="catalog" aria-pressed="false">Werkzeuge</button>
+            </nav>
+            <select aria-label="Verlauf filtern" id="filter">
+              <option value="">Alle Ergebnisse</option>
+              <option value="ok">Erfolgreich</option>
+              <option value="Fehler">Fehler</option>
+              <option value="abgelehnt">Abgelehnt</option>
+            </select>
+          </div>
+          <div id="items"></div>
+        </article>
+        <div class="row bottom">
+          <span id="retention"></span
+          ><button hidden id="copy">
+            <i data-lucide="copy"></i>MCP-Adresse kopieren
+          </button>
+        </div>
+      </section>
+    </main>
+    <dialog id="guide" aria-labelledby="guideTitle">
+      <div class="row">
+        <h2 id="guideTitle">Dienst einrichten</h2>
+        <button id="dismiss" aria-label="Schließen">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <label for="target">Dienst</label
+      ><select id="target"></select>
+      <div id="instructions"></div>
+      <p role="status" id="copied"></p>
+    </dialog>
+    <dialog id="editor" aria-labelledby="heading">
+      <div class="row">
+        <h2 id="heading">Erscheinungsbild</h2>
+        <button id="close" aria-label="Schließen">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <form id="scan">
+        <label for="website">Firmenwebsite</label>
+        <div class="field">
+          <input
+            id="website"
+            placeholder="www.example.com"
+            required
+            maxlength="1000"
+          /><button>Scannen</button>
+        </div>
+      </form>
+      <p id="info" role="status"></p>
+      <label for="accent">Akzentfarbe</label>
+      <div class="field">
+        <input id="accent" type="color" /><output id="hex"></output>
+        <div id="palette"></div>
+      </div>
+      <label for="family">Schriftfamilie</label
+      ><input id="family" maxlength="63" list="fonts" /><datalist
+        id="fonts"
+      ></datalist>
+      <p class="note">
+        Fehlt die Schrift auf dem Gerät, nutzt Relay eine Ersatzschrift. Es
+        werden keine Schriften heruntergeladen.
+      </p>
+      <div id="sample">
+        <span>Vorschau</span>
+        <h2>Deine Dienste</h2>
+        <b>Verbindung prüfen</b>
+      </div>
+      <p class="note">
+        Änderungen gelten nach dem Speichern für alle Nutzer beim nächsten
+        Seitenaufruf.
+      </p>
+      <div class="row">
+        <button id="reset">Standard anzeigen</button
+        ><button id="save" class="primary">Übernehmen</button>
+      </div>
+    </dialog>
+  </body>
+</html>

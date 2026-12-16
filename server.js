@@ -1,3 +1,7 @@
+import { themeStore } from "./appearance.js";
+import { registry } from "./services.js";
+import { permissions } from "./proxy.js";
+import { readFileSync } from "node:fs";
 import { verifier } from "./identity.js";
 import { createRemoteJWKSet } from "jose";
 import pg from "pg";
@@ -26,7 +30,21 @@ const tenant = env("TENANT_ID"),
 const authority = https(env("IDENTITY_ORIGIN")).origin + "/" + tenant;
 const issuer = authority + "/v2.0";
 const keys = createRemoteJWKSet(new URL(authority + "/discovery/v2.0/keys"));
-const verify = verifier({ tenant, issuer, id, keys });
+const services = registry(
+  process.env.RELAY_CONFIG
+    ? JSON.parse(readFileSync(process.env.RELAY_CONFIG, "utf8"))
+    : [],
+);
+const verify = verifier({
+  tenant,
+  issuer,
+  id,
+  keys,
+  authorize: (roles) =>
+    roles.includes("Relay.Admin") ||
+    (process.env.ROVO_MCP && permissions(roles).size) ||
+    [...services.values()].some((s) => s.allow(roles).size),
+});
 function provider(id, secret, authorize, endpoint, path, scope, resource) {
   return {
     id,
@@ -59,16 +77,24 @@ const entra = provider(
   "/identity/callback",
   "openid profile",
 );
-const resource = https(env("ROVO_MCP"));
-const rovo = provider(
-  env("ROVO_ID"),
-  process.env.ROVO_SECRET,
-  env("ROVO_AUTHORIZE"),
-  env("ROVO_TOKEN"),
-  "/oauth/callback",
-  "read:me read:account offline_access read:jira:agent-interface search:jira:agent-interface read:confluence:agent-interface search:confluence:agent-interface",
-  resource.href,
-);
+let rovo, catalog;
+if (process.env.ROVO_MCP) {
+  const resource = https(env("ROVO_MCP"));
+  // OAuth behält die kanonische Ressourcen-URL. Nur der MCP-Transport
+  // fordert den vollständigen Katalog vor der lokalen Rollenfilterung an.
+  catalog = new URL(resource);
+  catalog.searchParams.set("tools", "all");
+  rovo = provider(
+    env("ROVO_ID"),
+    process.env.ROVO_SECRET,
+    env("ROVO_AUTHORIZE"),
+    env("ROVO_TOKEN"),
+    "/oauth/callback",
+    "read:me read:account offline_access read:jira:agent-interface search:jira:agent-interface read:confluence:agent-interface search:confluence:agent-interface",
+    resource.href,
+  );
+}
+if (!rovo && !services.size) throw Error("Kein Dienst konfiguriert");
 const db = new pg.Pool({
   connectionString: env("DATABASE_URL"),
   connectionTimeoutMillis: 5000,
@@ -82,10 +108,18 @@ const app = application({
   links,
   entra,
   rovo,
-  relay: (token, allowed, params) => forward(resource, token, allowed, params),
-  audit: (person, tool, result) =>
+  services,
+  settings: await themeStore(db),
+  relay: (token, allowed, params) => forward(catalog, token, allowed, params),
+  audit: (person, tool, result, service) =>
     console.log(
-      JSON.stringify({ time: new Date().toISOString(), person, tool, result }),
+      JSON.stringify({
+        time: new Date().toISOString(),
+        person,
+        service,
+        tool,
+        result,
+      }),
     ),
 });
 app.listen(3000, env("BIND_ADDRESS"));
