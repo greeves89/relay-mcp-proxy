@@ -28,11 +28,21 @@ Jeder Dienst hat eine eigene Clientadresse. Unter **Einrichten** die Werte für 
 | Rückruf des OAuth-Anbieters bei Relay | `/oauth/callback` | `/oauth/wissen/callback` |
 | Rückruf von Relay bei Open WebUI | Exakter Wert aus `WEBUI_REDIRECT_URI` | Gleicher WebUI-Ursprung mit `/oauth/clients/mcp:relay-wissen/callback` |
 
-Für Atlassian die Domainfreigabe und den OAuth-Client gemäß [Schnellstart](SCHNELLSTART.md#3-relay-bei-atlassian-registrieren) einrichten. Die sechs `ROVO_*`-Werte gehören zusammen. Die Autorisierungs- und Tokenadresse müssen auf dem geprüften `ROVO_AUTH_ORIGIN` liegen. Ohne Atlassian diese Felder leer lassen. Auch für eigene Dienste benötigt Relay den WebUI-Rückruf als Basis.
+Für Atlassian die Domainfreigabe und den OAuth-Client gemäß [Schnellstart](SCHNELLSTART.md#3-relay-bei-atlassian-registrieren) einrichten. Die sechs `ROVO_*`-Werte gehören zusammen. Die Autorisierungs- und Tokenadresse müssen auf dem geprüften `ROVO_AUTH_ORIGIN` liegen. Ohne Atlassian diese Felder leer lassen. Die folgenden drei Schritte betreffen nur Open WebUI.
 
 1. `RELAY_REGISTRATION_OPEN=true` kurzzeitig setzen und `docker compose up -d --force-recreate relay` ausführen. Den Zugriff auf `POST /register` möglichst am Reverse-Proxy auf das WebUI-Backend begrenzen. Während des Fensters kann jeder erreichbare Client mit passendem Rückruf eine Registrierung anfordern.
 2. In Open WebUI die Verbindung mit **MCP (Streamable HTTP)** und **OAuth 2.1** registrieren und speichern. Relay akzeptiert pro Registrierung genau einen zum Dienst passenden Rückruf. Pro Minute sind insgesamt höchstens 20 Registrierungsversuche möglich. Unbenutzte Registrierungen verfallen nach 24 Stunden. Nach dem ersten erfolgreichen Codeaustausch bleibt die Registrierung dauerhaft bestehen. Die Obergrenze liegt bei 500 gespeicherten Clients.
 3. Sofort wieder `RELAY_REGISTRATION_OPEN=false` setzen und den Container wie in Schritt 1 neu anlegen. Die gespeicherten Clients bleiben erhalten. Erst danach die persönliche Anmeldung im Chat starten. Angefangene Anmeldungen im Browser überstehen einen Neustart nicht.
+
+## Weitere Clients
+
+Im Direktbetrieb ab 0.7.1 unter **Einrichtung** den Dienst wählen. Für lokale Programme die lokale Registrierung öffnen. Für Web-Clients zuerst die exakte HTTPS-Rückrufadresse des Anbieters prüfen und hinterlegen. Je Profil lässt sich ein Dienst gleichzeitig zur Registrierung öffnen. Während der zehn Minuten kann sich jeder erreichbare Client mit passender Adresse registrieren. Den Zugang auf berechtigte Netze beschränken.
+
+- In Cline einen Remote-MCP-Server mit Streamable HTTP anlegen, etwa `https://relay.example.com/mcp/atlassian`. OAuth starten. Der lokale Rückruf hat den Pfad `/mcp/oauth/callback`. Die installierte Version muss einen einzelnen erlaubten Rückruf und PKCE S256 verwenden.
+- In Claude Code mit `claude mcp add --transport http relay-atlassian https://relay.example.com/mcp/atlassian` einrichten und über `/mcp` anmelden.
+- In Codex mit `codex mcp add relay-atlassian --url https://relay.example.com/mcp/atlassian` hinzufügen und `codex mcp login relay-atlassian` ausführen.
+
+Im Browser Dienst und Rückruf prüfen und persönlich anmelden. Registrierung schließen und einen bekannten Vorgang lesen. Schließen erhält bestehende Verbindungen. Widerrufen sperrt alle Registrierungen des Profils für diesen Dienst. Die PIN bleibt im Portal. Bei lokalen Programmen darf sich der Port zur erneuten Anmeldung ändern. Der Dienst bleibt über HTTPS erreichbar.
 
 ## Persönliche Freigabe und Schreiben
 

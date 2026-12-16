@@ -6,7 +6,7 @@ Auf einem Linux-Server mit Python 3 ab 3.8, Docker Engine und Compose v2 im Rela
 sh install.sh
 ```
 
-1. Die öffentlichen HTTPS-Adressen von Relay und Open WebUI ohne Unterpfad eingeben. Beispielwerte sind https://relay.example.com und https://chat.example.com.
+1. Für den Betrieb ohne Open WebUI bei der zweiten Adresse `-` eingeben und nach dem Start statt der WebUI-Schritte die [Clientfreigabe](BETRIEB.md#weitere-clients) nutzen. Für den Betrieb mit Open WebUI die öffentlichen HTTPS-Adressen von Relay und Open WebUI ohne Unterpfad eingeben. Beispielwerte sind https://relay.example.com und https://chat.example.com.
 2. Im Passwortmanager eine zufällige PIN mit 12 bis 32 Ziffern erzeugen. Zweimal verdeckt eingeben. Der Assistent erzeugt den Zustandsschlüssel und speichert ihn mit der PIN in .env mit Modus 0600. Die Datei getrennt und verschlüsselt sichern.
 3. Installation bestätigen. Der Assistent baut das Image. Für die optionale Atlassian-Anbindung zuerst die angezeigte Rückrufadresse in der Organisation zulassen. MCP-Ursprung und OAuth-Ursprung aus der freigegebenen Anbieter-Konfiguration ohne Pfad eingeben. Der Assistent ergänzt /v2/mcp und ruft nach Bestätigung register.js im Container auf. Bei einem Registrierungsfehler den Anbieter und den geschützten Arbeitsordner prüfen, keine zweite Registrierung auf Verdacht.
 4. Reverse-Proxy mit TLS auf 127.0.0.1:17321 konfigurieren. Den externen Host-Header erhalten. Den Administrationszugriff auf berechtigte Netze beschränken. Die öffentliche Relay-Adresse mit /health prüfen. Anmeldung an der Relay-Adresse mit der selbst gewählten PIN.

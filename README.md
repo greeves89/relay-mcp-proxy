@@ -34,7 +34,7 @@ Die nachfolgend beschriebene Version erweitert diesen Pilot. Vor einer Freigabe 
 
 ## Zwei Protokollversionen an einer Adresse
 
-Ab Version 0.4.0 bedienen dieselben MCP-Adressen ältere Clients über `initialize` und moderne Clients über `server/discover` nach Revision `2026-07-28`. Eine bestehende Verbindung behält ihre Einstellungen. Ein neuer Client braucht einen für ihn zugelassenen Anmeldeweg. Die dynamische Registrierung im Direktbetrieb bleibt auf die konfigurierten WebUI-Rückrufe begrenzt.
+Ab Version 0.4.0 bedienen dieselben MCP-Adressen ältere Clients über `initialize` und moderne Clients über `server/discover` nach Revision `2026-07-28`. Eine bestehende Verbindung behält ihre Einstellungen. Ein neuer Client braucht einen für ihn zugelassenen Anmeldeweg. Ab 0.7.1 lassen sich [lokale Programme und Web-Clients](BETRIEB.md#weitere-clients) separat freigeben. Der OAuth-Rückruf von Open WebUI bleibt unverändert.
 
 | Gegenstelle | Älterer Client | Moderner Client |
 | --- | --- | --- |

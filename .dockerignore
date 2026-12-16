@@ -18,6 +18,7 @@
 !pending.js
 !directory.js
 !bridge.js
+!clients.js
 
 !vault.js
 !stats.js

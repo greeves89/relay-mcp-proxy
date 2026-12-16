@@ -129,6 +129,8 @@ def write_config(relay, chat, pin, key=None, path='.env'):
     values = dict(RELAY_ENTRYPOINT='pending.js', PUBLIC_ORIGIN=relay, ADMIN_PIN=pin,
                   WEBUI_REDIRECT_URI=chat + '/oauth/clients/mcp:relay-atlassian/callback',
                   RELAY_STATE_KEY=key, RELAY_REGISTRATION_OPEN='false')
+    if not chat:
+        values.update(WEBUI_REDIRECT_URI='', RELAY_DIRECT='true')
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, 'w') as f:
         for name, value in values.items():
@@ -140,6 +142,9 @@ def atlassian(relay):
     print('Die Registrierung erzeugt einmalig einen OAuth-Client bei Atlassian.')
     mcp = ask_url('MCP-Ursprung von Atlassian') + '/v2/mcp'
     auth = ask_url('Freigegebener OAuth-Ursprung')
+    while auth == mcp[:-7]:
+        print('Der OAuth-Aussteller hat eine andere Adresse als der MCP-Server.')
+        auth = ask_url('Freigegebener OAuth-Ursprung')
     print('Ziel', mcp, '· Aussteller', auth)
     if not yes('Rückruf freigegeben und Client jetzt registrieren?'):
         return
@@ -181,7 +186,9 @@ def health(opened=False):
             return origin(address.strip())
         except (Stop, ValueError):
             time.sleep(1)
-    raise Stop('Betriebszustand nicht bestätigt. Bitte docker compose ps prüfen.')
+    print('Lokaler Healthcheck fehlgeschlagen. Keine erneute OAuth-Registrierung durchführen.')
+    run(COMPOSE + ['ps', '-a', 'relay'])
+    raise Stop('Containerstatus und Startmeldungen prüfen. Danach sh install.sh --check ausführen.')
 
 
 def wait_for_enter():
@@ -226,8 +233,15 @@ def install():
         relay = ask_url('Öffentliche Relay-Adresse')
     relay = origin(relay)
     print('Relay', relay)
-    chat = values.get('WEBUI_REDIRECT_URI', '').split('/oauth/clients/')[0] or ask_url('Öffentliche Open-WebUI-Adresse')
-    chat = origin(chat)
+    chat = values.get('WEBUI_REDIRECT_URI', '').split('/oauth/clients/')[0]
+    while not chat:
+        entered = input('Open-WebUI-Adresse mit https:// oder - für andere Clients > ').strip()
+        if entered == '-':
+            break
+        try:
+            chat = origin(entered)
+        except ValueError:
+            print('HTTPS-Adresse ohne Pfad oder - eingeben.')
     if relay == chat:
         raise Stop('Relay benötigt einen eigenen Ursprung.')
     print('2/4  Administration · PIN mit 12 bis 32 zufälligen Ziffern im Passwortmanager sichern.')
@@ -241,7 +255,7 @@ def install():
             break
         pin = None
         print('Länge, Ziffern und Übereinstimmung prüfen.')
-    print('3/4  Erstinstallation', relay, '→ 127.0.0.1:17321 · Open WebUI', chat)
+    print('3/4  Erstinstallation', relay, '→ 127.0.0.1:17321 · Open WebUI', chat or 'deaktiviert')
     if not yes('Konfiguration erstellen, Image bauen und Relay starten?'):
         raise Stop('Abgebrochen. Keine Konfiguration angelegt.')
     save_prepared(before, relay, chat, pin)
@@ -262,7 +276,9 @@ def install():
     print('Reverse-Proxy mit TLS und unverändertem Host-Header auf 127.0.0.1:17321 einrichten.')
     print('Extern prüfen', address + '/health', '· Administration', address)
     print('Für M365 im Portal „Server anlegen“ öffnen. Anleitung in M365.md.')
-    print('Bei vorbereitetem Open-WebUI-Dialog ./install.sh --register ausführen.')
+    print('Lokale Clients im Portal unter Einrichtung freigeben.')
+    if chat:
+        print('Bei vorbereitetem Open-WebUI-Dialog ./install.sh --register ausführen.')
 
 
 def main():

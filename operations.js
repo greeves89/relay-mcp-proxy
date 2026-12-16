@@ -77,6 +77,7 @@ export function openAudit(file) {
   };
 }
 const verbs = new Map([
+  ["clients", "Clientfreigabe geändert"],
   ["update", "Dienst geändert"],
   ["delete", "Dienst gelöscht"],
   ["permissions", "Rechte geändert"],
@@ -126,7 +127,7 @@ export function operations(
     if (!["PUT", "POST"].includes(req.method)) return next();
     const path = req.path.toLowerCase().replace(/\/$/, "");
     const match =
-      /^\/services\/([^/]+)\/(update|delete|permissions|state|skills)$/.exec(
+      /^\/services\/([^/]+)\/(update|delete|permissions|state|skills|clients)$/.exec(
         path,
       );
     const action = match

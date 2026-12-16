@@ -136,3 +136,16 @@ class Wizard(unittest.TestCase):
         Path('relay-data/services.json').touch()
         with self.assertRaises(w.Stop):
             w.prepared()
+
+    def test_local_only(self):
+        w.write_config("https://relay.example.com", "", "1234567890123456")
+        config = self.env.read_text().splitlines()
+        self.assertIn('WEBUI_REDIRECT_URI=', config)
+        self.assertIn('RELAY_DIRECT=true', config)
+
+    def test_issuer_repeated(self):
+        with patch('install.run') as docker, patch('builtins.input',side_effect=[
+                'https://mcp.example.com','https://mcp.example.com','https://auth.example.com','n']), contextlib.redirect_stdout(io.StringIO()) as out:
+            w.atlassian('https://relay.example.com')
+        docker.assert_not_called()
+        self.assertIn('andere Adresse',out.getvalue())

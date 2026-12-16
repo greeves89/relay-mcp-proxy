@@ -34,15 +34,16 @@ const managed = await openDirectory(
     : [],
   origin,
 );
-const broker = process.env.WEBUI_REDIRECT_URI
-  ? bridge(origin, process.env, fetch, {
-      dbPath: "/data/oauth.sqlite",
-      onRenewal: (provider) =>
-        console.info(
-          provider ? "OAuth erneuert mit Anbieter" : "OAuth erneuert lokal",
-        ),
-    })
-  : null;
+const broker =
+  process.env.WEBUI_REDIRECT_URI || process.env.RELAY_DIRECT === "true"
+    ? bridge(origin, process.env, fetch, {
+        dbPath: "/data/oauth.sqlite",
+        onRenewal: (provider) =>
+          console.info(
+            provider ? "OAuth erneuert mit Anbieter" : "OAuth erneuert lokal",
+          ),
+      })
+    : null;
 const oidc = oidcConfig(process.env);
 if (!oidc && !process.env.ADMIN_PIN)
   throw Error("Admin-Anmeldung konfigurieren");

@@ -537,6 +537,110 @@ function renderGuide(g, d) {
       );
   }
   if (g.bridgeEnabled) {
+    if (d.clients) {
+      for (const [profile, title] of [
+        ["local", "Lokale Clients · Cline, Claude Code und Codex"],
+        ["web", "Web-Clients · Claude und weitere Anbieter"],
+      ]) {
+        const setting = d.clients[profile],
+          local = profile === "local";
+        const box = section(title);
+        const active = setting.until > Date.now();
+        text(
+          box,
+          local
+            ? "Für Programme mit lokalem OAuth-Rückruf. Die Server-URL oben bleibt eine HTTPS-Adresse. Jedes Konto meldet sich persönlich an."
+            : "Nur die exakte HTTPS-Rückrufadresse eines vertrauenswürdigen Anbieters eintragen. Im Client automatische Registrierung (DCR) wählen. Daten können an den Anbieter übertragen werden.",
+        );
+        let input;
+        if (local) {
+          const command = item(
+            "code",
+            "claude mcp add --transport http relay-" + d.id + " " + d.endpoint,
+          );
+          box.append(command);
+          text(
+            box,
+            "In Cline die Server-URL als Streamable HTTP hinzufügen und OAuth starten. In Claude Code /mcp öffnen und anmelden. Bei Codex die Server-URL als HTTP-Dienst hinzufügen und die Anmeldung starten.",
+          );
+        } else {
+          input = item("input", "");
+          input.type = "url";
+          input.placeholder = "https://client.example.com/oauth/callback";
+          input.setAttribute("aria-label", "HTTPS-Rückruf des Clients");
+          input.value = setting.uri || "";
+          input.readOnly = setting.enabled;
+          box.append(input);
+        }
+        text(
+          box,
+          active
+            ? "Registrierung offen bis " +
+                new Date(setting.until).toLocaleTimeString("de-DE")
+            : setting.enabled
+              ? "Registrierung geschlossen. Bestehende Clients bleiben zugelassen."
+              : "Keine Freigabe.",
+        );
+        text(
+          box,
+          "Pro Client-Typ kann jeweils ein Dienst neue Registrierungen annehmen. Im Zeitfenster können sich passende Clients registrieren. Die persönliche Anmeldung bleibt erforderlich.",
+        );
+        const status = item("p", "");
+        status.setAttribute("role", "status");
+        const actionButton = (action, label) => {
+          const btn = item("button", label);
+          btn.type = "button";
+          btn.onclick = async () => {
+            if (
+              action === "revoke" &&
+              !confirm(
+                "Alle Zugänge dieses Client-Typs für diesen Dienst sperren?",
+              )
+            )
+              return;
+            if (
+              action === "open" &&
+              input &&
+              (!input.value || !input.checkValidity())
+            ) {
+              status.textContent = "Bitte HTTPS-Rückruf eingeben.";
+              return;
+            }
+            btn.disabled = true;
+            try {
+              d.clients = await post("services/" + d.id + "/clients", {
+                profile,
+                action,
+                uri: input?.value.trim(),
+              });
+              if ($("target").value === d.id) {
+                renderGuide(g, d);
+                const next = $("instructions").querySelector(
+                  '[data-profile="' + profile + '"]',
+                );
+                if (next) next.open = true;
+              }
+            } catch {
+              status.textContent =
+                "Freigabe fehlgeschlagen. Rückruf und offene Zeitfenster anderer Dienste prüfen.";
+            } finally {
+              btn.disabled = false;
+            }
+          };
+          box.append(btn);
+        };
+        box.dataset.profile = profile;
+        actionButton(
+          active ? "close" : "open",
+          active
+            ? "Registrierung schließen"
+            : "Registrierung 10 Minuten öffnen",
+        );
+        if (setting.enabled) actionButton("revoke", "Zugänge widerrufen");
+        box.append(status);
+      }
+    }
+    if (g.webuiEnabled === false) return;
     address("Verbindungs-ID in Open WebUI", "relay-" + d.id);
     const config = data.directory.find((x) => x.id === d.id);
     address(
