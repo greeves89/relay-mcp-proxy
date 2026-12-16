@@ -1,3 +1,4 @@
+import { modernUpstream, modernForward } from "./modern-upstream.js";
 import { createHash } from "node:crypto";
 import { forward, permissions } from "./proxy.js";
 
@@ -58,7 +59,11 @@ export function registry(definitions = [], dispatcher) {
       !["none", "oauth", "bearer"].includes(d.auth)
     )
       throw Error("Transport oder Anmeldung ungültig");
+    if ((d.modern && transport !== "http") || (d.skills && d.modern !== true))
+      throw Error("Moderne Dienste benötigen HTTP");
     const url = https(d.url);
+    const modernCall = (token, method, params) =>
+      modernUpstream(url, token, dispatcher, method, params);
     if (
       !d.label ||
       typeof d.label !== "string" ||
@@ -89,6 +94,7 @@ export function registry(definitions = [], dispatcher) {
           d.version ?? null,
           d.grants,
           d.transport,
+          ...(d.modern ? [true, d.skills === true] : []),
         ]),
       )
       .digest("hex");
@@ -96,6 +102,9 @@ export function registry(definitions = [], dispatcher) {
       id: d.id,
       label: d.label,
       fingerprint,
+      modern: d.modern === true,
+      skills: d.skills === true,
+      modernCall,
       displayUrl: url.origin + url.pathname,
       grants: d.grants,
       transport,
@@ -109,7 +118,13 @@ export function registry(definitions = [], dispatcher) {
             .flatMap(([, tools]) => tools),
         ),
       relay: (token, allowed, params) =>
-        forward(url, token, allowed, params, transport, dispatcher),
+        d.modern === true
+          ? modernForward(
+              (method, p) => modernCall(token, method, p),
+              allowed,
+              params,
+            )
+          : forward(url, token, allowed, params, transport, dispatcher),
     });
   }
   return result;

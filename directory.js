@@ -51,7 +51,12 @@ function endpoint(value, origin) {
 }
 function clean(input, origin) {
   const { id, label, auth, role, transport, tools } = input;
+  const { modern = false, skills = false } = input;
   if (
+    typeof modern !== "boolean" ||
+    typeof skills !== "boolean" ||
+    (modern && transport !== "http") ||
+    (skills && !modern) ||
     typeof label !== "string" ||
     !label.trim() ||
     /[\p{Cc}\p{Cf}]/u.test(label) ||
@@ -70,6 +75,8 @@ function clean(input, origin) {
     auth,
     role,
     transport,
+    modern,
+    skills,
     tools: [...new Set(tools)],
     url: endpoint(input.url, origin),
   };
@@ -218,7 +225,9 @@ export async function openDirectory(file, initial, origin) {
   function revision(id) {
     const d = records.get(id),
       s = directory.get(id);
-    return digest([id, d?.version, s?.fingerprint, policy(id)]);
+    const fields = [id, d?.version, s?.fingerprint, policy(id)];
+    if (d?.modern) fields.push(d.modern, d.skills);
+    return digest(fields);
   }
   function describe() {
     return [...new Set([...directory.keys(), ...records.keys()])]

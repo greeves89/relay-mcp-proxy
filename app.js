@@ -1,3 +1,4 @@
+import { modernRequest, modernResponse } from "./modern.js";
 import { management } from "./directory.js";
 import { portal } from "./portal.js";
 import express from "express";
@@ -297,8 +298,14 @@ export function application({
     async (req, res) => {
       const { id } = req.identity,
         allowed = req.allowed;
+      const tokenFor = () =>
+        bridge
+          ? bridge.access(id, req.service.id)
+          : access(req.service, links, id);
+      if (modernRequest(req))
+        return modernResponse(req, res, origin, run, tokenFor);
       const server = new Server(
-        { name: "Relay", version: "0.3.0" },
+        { name: "Relay", version: "0.4.0" },
         { capabilities: { tools: {} } },
       );
       async function run(params) {
@@ -322,9 +329,7 @@ export function application({
           );
         }
         try {
-          const token = bridge
-            ? bridge.access(id, req.service.id)
-            : await access(req.service, links, id);
+          const token = await tokenFor();
           const result = await req.service.relay(token, allowed, params);
           audit(id, tool ?? "list", result.isError ? "Fehler" : "ok");
           return result;

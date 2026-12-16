@@ -218,3 +218,41 @@ test("Bekannte Schreib- und Sammelwerkzeuge können nicht als Lesen konfiguriert
       400,
     );
 });
+test("MCP 2026 und Agent Skills nur auf Wunsch bei eigenen HTTP-Diensten", async (t) => {
+  const { state, post, load } = await setup(t);
+  const base = {
+    id: "docs",
+    label: "Docs",
+    url: "https://docs.example.com/mcp",
+    role: "Docs.Read",
+    tools: ["search"],
+    auth: "none",
+    transport: "http",
+  };
+  const entry = (directory) => directory.describe().find((d) => d.id === base.id);
+  for (const changes of [
+    { skills: true },
+    { modern: true, transport: "sse" },
+    { modern: "true" },
+    { modern: true, skills: 1 },
+    { modern: null },
+  ])
+    assert.equal(await post("", { ...base, ...changes }), 400);
+  assert.equal(await post("", base), 201);
+  assert.equal(entry(state).modern, false);
+  assert.equal(entry(state).skills, false);
+  for (const skills of [false, true]) {
+    const revision = state.revision(base.id);
+    assert.equal(
+      await post("/docs/update", { ...base, revision, modern: true, skills }),
+      200,
+    );
+    const saved = entry(await load());
+    assert.equal(saved.modern, true);
+    assert.equal(saved.skills, skills);
+    assert.notEqual(saved.revision, revision);
+    assert.equal(saved.revision, state.revision(base.id));
+  }
+  const adapter = state.describe().find((d) => d.id === "atlassian");
+  assert.equal("modern" in adapter || "skills" in adapter, false);
+});

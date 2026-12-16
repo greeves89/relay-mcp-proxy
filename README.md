@@ -10,9 +10,23 @@ Relay verbindet Open WebUI mit MCP-Servern. Jeder Dienst erhält eine eigene Adr
 
 ## Was ist nachgewiesen?
 
-Im bisherigen Jira-Lesepilot hat sich eine Person aus Open WebUI über Relay bei Atlassian angemeldet. Der Chat hat die verfügbaren Sites ermittelt und ein Jira-Projekt gelesen. Schlüssel und Name stimmten mit dem aufgeklappten Werkzeugergebnis überein.
+Im privaten Pilot mit Relay 0.3.0 hat eine Person über Open WebUI ein Testticket erstellt und vor sowie nach einem Neustart zurückgelesen. In einer getrennten Testinstanz mit 0.4.0 wurden beide Clientgenerationen gegen beide Protokollwege eines öffentlichen Dokumentationsdienstes geprüft. Alle vier Kombinationen lieferten Suchergebnisse. Der Skill-Test nutzte einen SDK-Client und einen lokalen Anbieter.
 
 Die nachfolgend beschriebene Version erweitert diesen Pilot. Vor einer Freigabe müssen die Betreiber die neuen Funktionen in ihrer Zielumgebung prüfen. Das gilt besonders für zwei getrennte Konten, Confluence, Schreibzugriff und die Erneuerung nach Ablauf oder Neustart.
+
+## Zwei Protokollversionen an einer Adresse
+
+Ab Version 0.4.0 bedienen dieselben MCP-Adressen ältere Clients über `initialize` und moderne Clients über `server/discover` nach Revision `2026-07-28`. Eine bestehende Verbindung behält ihre Einstellungen. Ein neuer Client braucht einen für ihn zugelassenen Anmeldeweg. Die dynamische Registrierung im Direktbetrieb bleibt auf die konfigurierten WebUI-Rückrufe begrenzt.
+
+| Gegenstelle | Älterer Client | Moderner Client |
+| --- | --- | --- |
+| Bestehender Anbieter | Werkzeuge wie bisher | Werkzeuge über Relay |
+| Neuer HTTP-Anbieter | Übersetzte Werkzeugliste und Aufrufe | Werkzeuge und optional statische Skills |
+| Atlassian-Adapter | Bisherige Freigaben | Dieselben Rechte, zusätzlich Relay-Leseskill bei freigegebenem `getJiraIssue` |
+
+Bei eigenen HTTP-Diensten unter **Server anlegen** oder **Bearbeiten** zuerst **MCP 2026-07-28 beim Anbieter** einschalten, wenn der Anbieter die Revision unterstützt. **Agent Skills weiterreichen** nur für geprüfte Anbieter aktivieren. Beide Optionen sind standardmäßig aus. Änderungen am Dienst erfordern eine neue persönliche Anmeldung. Eine Versionsumstellung wiederholt keine Schreibanfrage.
+
+Der enthaltene [Jira-Leseskill](jira-skill.md) stammt aus Relay. Er beschreibt die schreibgeschützte Ticketabfrage. Er gewährt keine Rechte. Ob ein Client Skills aktiviert, entscheidet der Client. Siehe [Betriebsgrenzen](BETRIEB.md#skills-und-protokollwechsel).
 
 ## Welche Anmeldung brauche ich?
 
@@ -47,7 +61,7 @@ Unter **Server anlegen** einen Anzeigenamen, eine eindeutige Kennung und die Zie
 
 ![Formular zum Anlegen eines MCP-Servers mit der Kennung wissen](docs/images/dienst.png)
 
-- **Transport** · Open WebUI verbindet sich über Streamable HTTP. Für die Gegenstelle unterstützt Relay Streamable HTTP und SSE. Relay übermittelt Werkzeuglisten und Werkzeugaufrufe. Lokale stdio-Prozesse, MCP-Prompts und Ressourcen gehören nicht zum Funktionsumfang.
+- **Transport** · Open WebUI verbindet sich über Streamable HTTP. Für die Gegenstelle unterstützt Relay Streamable HTTP und SSE. Relay übermittelt Werkzeuglisten und Werkzeugaufrufe. Moderne Clients können zusätzlich geprüfte Skill-Dateien abrufen. Lokale stdio-Prozesse, allgemeine Ressourcen und MCP-Prompts werden nicht vermittelt.
 - **Anmeldung** · Für frei zugängliche Quellen die öffentliche Variante wählen. Für geschützte Dienste persönliche Tokens oder OAuth mit PKCE verwenden. Keine Zugangsdaten in URLs eintragen.
 - **Werkzeuge** · Nur die benötigten Namen freischalten. Bei eigenen Diensten die tatsächlichen Auswirkungen jedes Werkzeugs prüfen. Ein frei gewählter Name oder die Zuordnung zu einer Leseliste garantiert keinen schreibgeschützten Betrieb.
 - **Schreiben** · Beim Atlassian-Adapter bleibt Schreiben standardmäßig aus. Für eine Änderung müssen Werkzeugfreigabe, persönliche Zustimmung und Berechtigung im Zielsystem zusammenpassen. Nach einer erweiterten Freigabe erneut anmelden und zunächst ausschließlich an einem freigegebenen Testobjekt prüfen.

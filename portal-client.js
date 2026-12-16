@@ -666,7 +666,7 @@ function renderGuide(g, d) {
     more,
     "Weitere Dienste unter Server anlegen hinzufügen. Server aus RELAY_CONFIG werden in der Konfigurationsdatei gepflegt. Der gewählte Dienst nutzt " +
       (d.transport === "sse" ? "SSE" : "Streamable HTTP") +
-      ". Relay vermittelt Werkzeuglisten und Aufrufe. Lokale stdio-Prozesse, Prompts und Ressourcen werden nicht vermittelt.",
+      ". Relay vermittelt Werkzeuglisten und Aufrufe. Moderne Clients können freigegebene Skill-Dateien lesen. Allgemeine Ressourcen, Prompts und lokale stdio-Prozesse werden nicht vermittelt.",
   );
   text(
     more,
@@ -797,6 +797,15 @@ function paintAdmin() {
     }),
   );
 }
+function protocolOptions() {
+  const http = $("transport").value === "http";
+  $("protocolOptions").hidden = !http;
+  $("modern").disabled = !http;
+  if (!http) $("modern").checked = false;
+  $("skills").disabled = !$("modern").checked;
+  if ($("skills").disabled) $("skills").checked = false;
+}
+$("transport").onchange = $("modern").onchange = protocolOptions;
 function previewServer() {
   const id = $("serverId").value || "…",
     oauth = $("auth").value === "oauth";
@@ -836,6 +845,9 @@ function openServer(s) {
       scope: s.oauth?.scope,
     }))
       $(field).value = value || "";
+  $("modern").checked = !!s?.modern;
+  $("skills").checked = !!s?.skills;
+  protocolOptions();
   checkWrite();
   $("serverError").textContent = "";
   previewServer();
@@ -851,6 +863,8 @@ $("serverForm").onsubmit = async (e) => {
     id: v("serverId"),
     label: v("serverLabel"),
     transport: v("transport"),
+    modern: $("modern").checked,
+    skills: $("skills").checked,
     auth: v("auth"),
     url: v("upstream"),
     role: v("role"),
