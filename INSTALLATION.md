@@ -29,3 +29,13 @@ Bei Stromausfall oder hartem Abbruch während der Registrierung die Grundkonfigu
 ## Bestehende Installation
 
 Der Assistent bricht bei vorhandener .env, .env.rovo, relay-data oder Installationsmarkierung ab. Bestehende Daten und Schlüssel beibehalten. Bei einem abgebrochenen Build nach erfolgreicher Konfiguration die Ursache beheben und mit docker compose -f compose.yaml up -d --build relay fortsetzen. Die Option --register ist für Installationen mit Assistent vorgesehen. Für manuelle Installationen gilt SCHNELLSTART.md. Keine bestehende Installation mit dem Assistenten aktualisieren.
+
+## Startfehler beim Öffnen von pending.js
+
+Bei EACCES für /app/pending.js kann ein restriktiver Checkout Dateien mit Modus 0600 ins Image übernommen haben. Das korrigierte Dockerfile setzt die Leserechte der Anwendungsdateien und prüft sie als node. Im Ordner mit der vorhandenen Konfiguration das aktualisierte Image bauen und den Dienst neu starten.
+
+```sh
+docker compose build relay && docker compose up -d --no-build --force-recreate relay && sh install.sh --check
+```
+
+Die bestehende .env und relay-data beibehalten. Die OAuth-Registrierung bleibt erhalten.
