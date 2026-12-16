@@ -18,3 +18,9 @@
 !pending.js
 !directory.js
 !bridge.js
+
+!vault.js
+!stats.js
+!stats-client.js
+!stats.css
+!backup.js

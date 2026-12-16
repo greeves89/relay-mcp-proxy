@@ -107,6 +107,7 @@ const db = new pg.Pool({
 db.on("error", () => console.error("Datenbankverbindung unterbrochen"));
 const links = await store(db, Buffer.from(env("VAULT_KEY"), "base64"));
 const app = application({
+  statsPath: process.env.RELAY_STATS_FILE,
   managed,
   adminPin: process.env.ADMIN_PIN,
   origin,

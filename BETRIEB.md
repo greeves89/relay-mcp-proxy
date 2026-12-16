@@ -1,0 +1,76 @@
+# Relay im Direktbetrieb
+
+Der [Schnellstart](SCHNELLSTART.md) führt bis zum ersten Jira-Abruf. Dieses Handbuch beschreibt den Betrieb mit `pending.js` und einer einzelnen Instanz. Für den [alternativen Entra-Betrieb](README.md#alternativer-betrieb-mit-entra) gelten andere Anmelde- und Speicherverfahren.
+
+## Start und Wechsel vom Pilot
+
+1. Vor dem Update den bisherigen Stand einschließlich Konfiguration und Schlüsseln [offline sichern](BACKUP.md). Bestehende Dateien erhalten. Eine frühere Registrierung, die nur im Arbeitsspeicher lag, muss Open WebUI nach dem Wechsel einmal neu anlegen.
+2. Die eigene `.env` mit [relay.env.example](relay.env.example) abgleichen. Nur der Betrieb erhält Zugriff. Keine Geheimnisse in URLs, Screenshots, Protokolle oder Git übernehmen. Für `ADMIN_PIN` 12 bis 32 zufällige Ziffern verwenden. Die PIN berechtigt zur Verwaltung aller Dienste.
+3. `PUBLIC_ORIGIN` auf die externe HTTPS-Adresse ohne Unterpfad setzen. Der Reverse-Proxy muss den externen Host und alle Pfade erhalten. Anfragen an den lokalen Port 17321 weiterleiten. Den Adminzugang einschließlich `/portal/` auf berechtigte Netze beschränken. Abfrageparameter, Anmeldeformulare, Cookies und Authorization-Header von der Protokollierung ausschließen.
+4. `./relay-data` für die Container-UID 1000 mit Modus 0700 bereitstellen. Für `RELAY_STATE_KEY` einmalig 32 zufällige Bytes als Base64 in einem Passwortmanager erzeugen und separat sichern. Derselbe Schlüssel und derselbe Ursprung müssen nach jedem Neustart verfügbar sein.
+5. Ohne `WEBUI_REDIRECT_URI` startet die Administration im Einrichtungsmodus. Für den Direktbetrieb den vollständigen Rückruf der eigenen Open-WebUI-Instanz setzen. Dienste im Portal anlegen. Über `RELAY_CONFIG` geladene Entra-Rollen berechtigen im Direktbetrieb zu keinem Zugriff.
+
+Nach einem Codeupdate das Abbild neu erstellen. Bei reinen Änderungen an der Umgebung genügt das erneute Anlegen des Containers.
+
+```sh
+docker compose config --quiet
+docker compose up -d --build relay
+docker compose ps relay
+```
+
+## Verbindungen und Registrierungsfenster
+
+Jeder Dienst hat eine eigene Clientadresse. Unter **Einrichten** die Werte für den jeweiligen Dienst abgleichen.
+
+| Einstellung | Atlassian | Eigener Dienst mit Kennung `wissen` |
+| --- | --- | --- |
+| MCP-Pfad bei Relay | `/mcp/atlassian` | `/mcp/wissen` |
+| Rückruf des OAuth-Anbieters bei Relay | `/oauth/callback` | `/oauth/wissen/callback` |
+| Rückruf von Relay bei Open WebUI | Exakter Wert aus `WEBUI_REDIRECT_URI` | Gleicher WebUI-Ursprung mit `/oauth/clients/mcp:relay-wissen/callback` |
+
+Für Atlassian die Domainfreigabe und den OAuth-Client gemäß [Schnellstart](SCHNELLSTART.md#3-relay-bei-atlassian-registrieren) einrichten. Die sechs `ROVO_*`-Werte gehören zusammen. Die Autorisierungs- und Tokenadresse müssen auf dem geprüften `ROVO_AUTH_ORIGIN` liegen. Ohne Atlassian diese Felder leer lassen. Auch für eigene Dienste benötigt Relay den WebUI-Rückruf als Basis.
+
+1. `RELAY_REGISTRATION_OPEN=true` kurzzeitig setzen und `docker compose up -d --force-recreate relay` ausführen. Den Zugriff auf `POST /register` möglichst am Reverse-Proxy auf das WebUI-Backend begrenzen. Während des Fensters kann jeder erreichbare Client mit passendem Rückruf eine Registrierung anfordern.
+2. In Open WebUI die Verbindung mit **MCP (Streamable HTTP)** und **OAuth 2.1** registrieren und speichern. Relay akzeptiert pro Registrierung genau einen zum Dienst passenden Rückruf. Pro Minute sind insgesamt höchstens 20 Registrierungsversuche möglich. Unbenutzte Registrierungen verfallen nach 24 Stunden. Nach dem ersten erfolgreichen Codeaustausch bleibt die Registrierung dauerhaft bestehen. Die Obergrenze liegt bei 500 gespeicherten Clients.
+3. Sofort wieder `RELAY_REGISTRATION_OPEN=false` setzen und den Container wie in Schritt 1 neu anlegen. Die gespeicherten Clients bleiben erhalten. Erst danach die persönliche Anmeldung im Chat starten. Angefangene Anmeldungen im Browser überstehen einen Neustart nicht.
+
+## Persönliche Freigabe und Schreiben
+
+Open WebUI verwendet den registrierten Client. Jede Person autorisiert ihre eigene Verbindung. Der Client muss den Autorisierungscode mit PKCE S256 einlösen. Das Browserfenster für die Anmeldung gilt fünf Minuten, der einmalige Code eine Minute.
+
+- **OAuth** · Relay stellt eigene Zugriffstoken für höchstens 30 Minuten aus. Der Client muss bei jeder Erneuerung das neue Tokenpaar speichern. Das alte Paar verliert seine Gültigkeit. Relay fordert bei Atlassian `offline_access` an. Ohne Refresh-Token des Anbieters endet der Zugriff spätestens mit dessen Zugriffstoken. Auch mit Erneuerung ist spätestens nach 30 Tagen eine neue Anmeldung nötig.
+- **Persönliches Bearer-Token** · Die Person gibt ihr Token im Relay-Formular ein. Nur mit einem geprüften Ziel verwenden. Die Freigabe gilt höchstens 24 Stunden, ein früherer Ablauf beim Anbieter bleibt wirksam.
+- **Öffentlicher Dienst** · Nach Bestätigung vermittelt Relay den Zugriff ohne persönliche Anmeldung beim Ziel. Nur für frei zugängliche Daten verwenden. Die Freigabe gilt höchstens 24 Stunden.
+
+Für den Lesetest genügt `mcp:read`. Für Änderungen unter **Berechtigungen** oder **Bearbeiten** die einzelnen Schreibwerkzeuge freigeben und bestätigen. In Open WebUI `mcp:read mcp:write` anfordern und die persönliche Verbindung neu autorisieren. Bei Bedarf die im Client gespeicherten Scopes aktualisieren. Nur direkt angebotene und persönlich erlaubte Werkzeuge können funktionieren. Eigene OAuth-Dienste verwenden die hinterlegte Scope-Liste beim Anbieter. Diese auf das notwendige Minimum begrenzen.
+
+Eine Freigabe gilt für die Verbindung. Relay verlangt keine erneute Bestätigung vor jedem einzelnen Schreibaufruf. Für sensible Änderungen eine zusätzliche Freigabe im Client oder Zieldienst vorsehen. Nach einem unklaren Ergebnis vor einer Wiederholung das Ziel prüfen.
+
+Zum Trennen kann der OAuth-Client das aktuelle Zugriffs- oder Refresh-Token über `POST /revoke` widerrufen. Relay entfernt das zugehörige Paar. Beim Offboarding zusätzlich die Freigabe beim Anbieter widerrufen und die Verbindung in Open WebUI entfernen.
+
+## Daten und Wiederanlauf
+
+| Datei im Container | Inhalt |
+| --- | --- |
+| `/data/services.json` | Im Portal gepflegte Dienste und Werkzeugrechte |
+| `/data/appearance.json` | Gespeichertes Erscheinungsbild |
+| `/data/usage.json` | Nutzungszahlen der letzten 30 UTC-Kalendertage |
+| `/data/oauth.sqlite` | Clientregistrierungen und Verbindungen mit AES-256-GCM-verschlüsselten Datensätzen |
+
+Den Datenordner nur einer laufenden Instanz zuordnen. Bei einem Fehler zum Ursprung oder Schlüssel den Start abbrechen und die ursprünglichen Einstellungen prüfen. Die Datenbank erhalten. Ein Domainwechsel erfordert eine geplante Umstellung von Datenbestand, Rückrufen und Registrierungen. Für Sicherung und Wiederanlauf die [Anleitung mit Prüfschritten](BACKUP.md) verwenden. Der separate `RELAY_BACKUP_KEY` gehört nur in den Sicherungsprozess.
+
+## Funktionsprüfung
+
+Die Beispieladresse ersetzen. Die folgenden Abfragen benötigen keine persönlichen Daten. Die letzte Abfrage prüft bei geschlossenem Registrierungsfenster die Ablehnung einer leeren Anfrage.
+
+```sh
+base=https://relay.example.com
+curl -fsS "$base/health"
+curl -fsS "$base/.well-known/oauth-protected-resource/mcp/atlassian"
+curl -sS -o /dev/null -w '%{http_code}\n' -H 'Content-Type: application/json' -d '{}' "$base/register"
+```
+
+- **Betriebsmodus** · Direktbetrieb meldet `ready=true` und `mode=bridge`. Im Einrichtungsmodus steht `ready=false` mit `mode=setup`. Die Metadaten müssen die korrekte Dienstadresse und die erwarteten Scopes nennen. Für eigene Dienste die Kennung im Pfad anpassen. Die Registrierung muss geschlossen HTTP 403 liefern.
+- **Anmeldung fehlgeschlagen** · Bei `invalid_redirect_uri` die Verbindungs-ID und externe WebUI-Adresse kontrollieren. Bei `invalid_grant` prüfen, ob der Anmeldevorgang abgelaufen ist, sich die Dienstrechte geändert haben oder der Client ein bereits rotiertes Token verwendet.
+- **Berechtigungen prüfen** · Die [Abnahme](README.md#abnahme) mit zwei getrennten Browserprofilen durchführen. Ein Ergebnis im Chat mit der Quelle vergleichen. Nur in einem ausdrücklich freigegebenen Testbereich schreiben.
+- **Neustart prüfen** · Nach einem Lesetest die [Nutzungsstatistik](README.md#statistik-richtig-lesen) prüfen. Im Wartungsfenster den Container neu starten, den Lesetest ohne erneute Registrierung wiederholen und die Zähler vergleichen. Nach Ablauf des ersten Zugriffstokens erneut lesen. Erneuerung und Widerruf je Verbindung prüfen.

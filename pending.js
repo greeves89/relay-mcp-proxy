@@ -32,8 +32,11 @@ const managed = await openDirectory(
     : [],
   origin,
 );
-const broker = process.env.WEBUI_REDIRECT_URI ? bridge(origin) : null;
+const broker = process.env.WEBUI_REDIRECT_URI
+  ? bridge(origin, process.env, fetch, { dbPath: "/data/oauth.sqlite" })
+  : null;
 const app = application({
+  statsPath: "/data/usage.json",
   bridge: broker,
   ...(broker || {}),
   audit: () => {},

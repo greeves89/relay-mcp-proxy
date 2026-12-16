@@ -1,6 +1,6 @@
 {
   "name": "relay",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Relay – persönliches Gateway für MCP-Dienste",
   "scripts": {
     "test": "node --test",
@@ -22,7 +22,7 @@
   },
   "type": "module",
   "engines": {
-    "node": ">=22.9.0"
+    "node": ">=22.22.0"
   },
   "private": true,
   "devDependencies": {

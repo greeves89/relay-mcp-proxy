@@ -6,6 +6,8 @@
     <title>Relay</title>
     <link rel="stylesheet" href="/portal.css" />
     <script defer src="/icons.js"></script>
+    <link rel="stylesheet" href="/stats.css" />
+    <script defer src="/stats-client.js"></script>
     <script defer src="/portal-client.js"></script>
   </head>
   <body>
@@ -13,8 +15,7 @@
       <div class="wrap bar">
         <div class="brand"><i data-lucide="waypoints"></i>Relay</div>
         <div class="right">
-          <span class="pill"
-            ><i data-lucide="shield-check"></i> Persönlicher Zugang</span
+          <span class="pill">Relay · MCP</span
           ><button hidden id="logout" title="Abmelden" aria-label="Abmelden">
             <i data-lucide="log-out"></i>
           </button>
@@ -95,22 +96,7 @@
           <p id="serverHint" class="note"></p>
           <div id="serverList"></div>
         </article>
-        <article id="metrics" hidden>
-          <div class="row">
-            <h2>Nutzungsstatistik</h2>
-            <span id="since" class="note"></span>
-          </div>
-          <div class="stats">
-            <div><strong id="calls"></strong>Werkzeugaufrufe</div>
-            <div><strong id="lists"></strong>Katalogabrufe</div>
-            <div><strong id="errors"></strong>Fehler oder abgelehnt</div>
-          </div>
-          <div id="byService"></div>
-          <p class="note">
-            Nur MCP-Anfragen seit dem letzten Start. Fehler sind in den Aufrufen
-            enthalten. Aktualisierung alle 15 Sekunden.
-          </p>
-        </article>
+        <article id="metrics" hidden></article>
         <div id="personal">
           <div id="services"></div>
           <div class="grid">
@@ -255,9 +241,9 @@
           <label for="resource">Ressourcen-URL (optional)</label
           ><input type="url" id="resource" />
         </div>
-        <label for="role">Berechtigte Rolle</label
+        <label for="role">Leserolle für Entra</label
         ><input id="role" required placeholder="Docs.Read" />
-        <label for="toolNames">Erlaubte Werkzeugnamen</label
+        <label for="toolNames">Lesewerkzeuge</label
         ><textarea
           id="toolNames"
           rows="2"
@@ -265,12 +251,72 @@
           placeholder="search, fetch"
         ></textarea>
         <p class="note">
-          Namen mit Komma trennen. Nur explizit freigegebene Werkzeuge werden
-          weitergeleitet.
+          Namen mit Komma trennen. Die Zuordnung von Lesen und Schreiben ist vor
+          der Freigabe am Ziel zu prüfen. Entra-Rollen gelten nur im
+          Entra-Betrieb.
+        </p>
+        <label for="writeNames">Schreibwerkzeuge (optional)</label>
+        <textarea
+          id="writeNames"
+          rows="2"
+          placeholder="create, update"
+        ></textarea>
+        <div id="writeDetails" hidden>
+          <label for="writeRole">Separate Schreibrolle für Entra</label
+          ><input id="writeRole" placeholder="Docs.Write" />
+          <label class="grantCheck"
+            ><input id="confirmWrite" type="checkbox" />Schreibwerkzeuge
+            ausdrücklich freigeben</label
+          >
+        </div>
+        <p class="note" id="editHint" hidden>
+          Änderungen erfordern eine erneute Anmeldung.
         </p>
         <p role="status" id="serverError"></p>
         <button class="primary" id="saveServer">Server speichern</button>
       </form>
+    </dialog>
+    <dialog id="rights" aria-labelledby="rightsTitle">
+      <div class="row">
+        <h2 id="rightsTitle">Zugriff auf Atlassian</h2>
+        <button id="closeRights" aria-label="Schließen">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <p class="note">
+        Wähle die erlaubten Werkzeuge. Verfügbar sind nur Werkzeuge, die der
+        Dienst direkt anbietet und das persönliche Konto verwenden darf.
+        Änderungen erfordern eine neue Anmeldung.
+      </p>
+      <form id="rightsForm">
+        <div id="rightsGroups"></div>
+        <label class="grantCheck" id="rightsConfirm" hidden
+          ><input type="checkbox" id="confirmRights" /><span
+            id="rightsConsent"
+          ></span
+        ></label>
+        <p class="note">
+          Schreibzugriff setzt die Zustimmung für den jeweiligen Dienst voraus.
+          Der Entra-Adapter bleibt auf Lesen beschränkt.
+        </p>
+        <p id="rightsError" role="status"></p>
+        <button class="primary" id="saveRights">
+          Berechtigungen speichern
+        </button>
+      </form>
+    </dialog>
+    <dialog id="deleteServer" aria-labelledby="removeTitle">
+      <h2 id="removeTitle">Server löschen</h2>
+      <p id="deleteHint"></p>
+      <p class="note">
+        Die Route und Konfiguration werden entfernt. Bestehende Zustimmungen
+        beim Anbieter bleiben bestehen.
+      </p>
+      <p role="status" id="deleteError"></p>
+      <div class="row">
+        <button id="cancelDelete">Abbrechen</button
+        ><button id="deleteNow" class="danger">Endgültig löschen</button>
+      </div>
     </dialog>
     <dialog id="guide" aria-labelledby="guideTitle">
       <div class="row">

@@ -1,14 +1,16 @@
-# Relay · Pilot für den persönlichen Jira-Lesezugriff
+# Relay einrichten und den ersten Jira-Abruf prüfen
 
-## Ziel und Grenzen
+Ziel ist eine private MCP-Verbindung in Open WebUI. Eine Testperson meldet sich mit ihrem eigenen Atlassian-Konto an und liest ein Jira-Projekt. Der Direktbetrieb verwendet `pending.js`. Die optionale Variante mit Entra ist in der [README](README.md#alternativer-betrieb-mit-entra) beschrieben.
 
-Open WebUI ruft über Relay Werkzeuge mit den persönlichen Berechtigungen des angemeldeten Atlassian-Kontos auf. Die Admin-PIN ist ausschließlich für die Verwaltung. Jira und Confluence sind auf Lesen und Suchen beschränkt. Keine Schreibrechte.
+## 1. Voraussetzungen prüfen
 
-Der direkte Pilot unterstützt im Chat nur den Atlassian-Adapter. Weitere Dienste können im Portal vorbereitet werden. Für deren Weiterleitung ist der separate Betrieb mit Entra und PostgreSQL gemäß README erforderlich. Die konkrete Open-WebUI-Instanz und die jeweilige Site müssen vor Freigabe mit einem echten Konto abgenommen werden.
+- Einen Linux-Host mit Docker Compose und einen Reverse-Proxy mit eigener HTTPS-Adresse bereitstellen. Auf diesem Host alle Pfade unverändert an den lokalen Port 17321 weiterleiten. Den externen Host-Header erhalten. Protokollierung von Abfrageparametern, Cookies und Authorization-Headern deaktivieren. Den Adminzugang auf berechtigte Netze beschränken.
+- Browser und Open-WebUI-Backend müssen Relay erreichen. Relay muss den MCP- und OAuth-Anbieter erreichen. Der Browser muss zur externen Open-WebUI-Adresse zurückkehren können.
+- Eine Jira-Testsite, ein sichtbares Testprojekt und eine Person mit Berechtigung zur Domainfreigabe bereithalten. Für getrennte Zugriffstests zusätzlich eine zweite Person mit abweichenden Rechten einplanen.
 
-## 1 · Installation
+## 2. Relay starten
 
-Docker Compose auf einem Linux-Host und einen eigenen HTTPS-Ursprung hinter einem Reverse-Proxy bereitstellen. Alle Pfade an den lokalen Port 17321 weiterleiten. Den externen Host-Header erhalten. Protokollierung von Abfrageparametern, Cookies und Authorization-Headern deaktivieren. Nur eine Instanz betreiben.
+Im Projektordner einmalig die Vorlage kopieren und den Datenordner für die Container-UID 1000 vorbereiten. Bei einer bestehenden Installation zuerst die [Sicherungshinweise](BETRIEB.md) beachten.
 
 ```sh
 umask 077
@@ -18,31 +20,67 @@ sudo chown 1000:1000 relay-data
 chmod 700 relay-data
 ```
 
-In der lokalen Datei .env PUBLIC_ORIGIN auf die eigene HTTPS-Adresse ohne Unterpfad setzen. ADMIN_PIN mit 16 zufälligen Ziffern aus einem Passwortmanager belegen. Keine echten Werte weitergeben. RELAY_ENTRYPOINT=pending.js beibehalten.
+Die lokale `.env` in einem geschützten Editor bearbeiten. Alle Adressen mit `example.com` sind Platzhalter.
+
+| Variable | Wert |
+| --- | --- |
+| `PUBLIC_ORIGIN` | `https://relay.example.com` ohne Unterpfad |
+| `ADMIN_PIN` | 16 zufällige Ziffern aus einem Passwortmanager |
+| `RELAY_ENTRYPOINT` | `pending.js` |
+| `RELAY_STATE_KEY` | Eigener Schlüssel aus 32 zufälligen Bytes in Base64. Dauerhaft und getrennt vom Datenordner sichern. |
+| `RELAY_REGISTRATION_OPEN` | Zunächst `false` |
 
 ```sh
 docker compose up -d --build
 ```
 
-An der Startseite mit PIN anmelden. Fünf fehlgeschlagene Versuche pro Minute sind pro Instanz erlaubt. Die Sitzung läuft 30 Minuten. Eine PIN-Änderung erfordert eine Neuerstellung des Containers. Im Einrichtungsmodus ist die Weiterleitung gesperrt.
+Die externe Relay-Adresse öffnen und mit der PIN anmelden. Die PIN dient ausschließlich der Administration. Für den ersten Zugriff unter **MCP-Server → Atlassian Cloud → Einrichten** die drei Adressen prüfen.
 
-## 2 · Persönliche Anmeldung ohne Entra
+![Server-URL, OAuth-Rückruf und Domainfreigabe im Dialog für die Einrichtung](docs/images/anbindung.png)
 
-1. Unter Einrichtung → Atlassian Cloud den exakten Rückruf kopieren. Die Organisation gibt den Pfad /oauth/callback am Relay-Ursprung in der Domainliste des Atlassian MCP Servers frei.
-2. ROVO_MCP auf den offiziellen HTTPS-Endpunkt für Rovo MCP v2 setzen. ROVO_AUTH_ORIGIN mit dem freigegebenen Ursprung des Ausstellers belegen. Bei vorhandenem vertraulichem Client dessen Daten verwenden. Sonst mit Node ab 22.9 einmalig `npm run register` ausführen. Die Datei .env.rovo geschützt verwahren. Die vier ROVO-Werte daraus in .env übernehmen.
-3. WEBUI_REDIRECT_URI mit der echten Adresse von Open WebUI und der gewählten Verbindungs-ID setzen. Beispiel für die ID relay-atlassian ist `https://chat.example.com/oauth/clients/mcp:relay-atlassian/callback`.
-4. `docker compose up -d --force-recreate` ausführen. GET /health muss den Modus bridge melden. Ohne Bearer muss /mcp/atlassian HTTP 401 liefern.
-5. Als Admin in Open WebUI unter Integrationen → Werkzeuge → Konnektoren eine Verbindung hinzufügen. Typ MCP (Streamable HTTP), ID relay-atlassian, URL `https://gateway.example.com/mcp/atlassian` mit eigener Domain und OAuth 2.1 wählen. Client registrieren, Zugriff auf Testpersonen beschränken, speichern.
-6. Im neuen Chat über + → Werkzeuge den Dienst einschalten. Im selben Browser bei Atlassian anmelden, Site prüfen und den Lesezugriff bestätigen.
+## 3. Relay bei Atlassian registrieren
 
-## 3 · Abnahme
+1. In der Atlassian-Administration die Organisation der gewünschten Site öffnen. Unter **Connectors → Atlassian MCP server → Domains** den exakten Rückruf `https://relay.example.com/oauth/callback` für die eigene Domain zulassen. Ein Eintrag in der Domainliste und eine OAuth-Clientregistrierung sind zwei separate Schritte.
+2. In `.env` den offiziellen Rovo-MCP-v2-Endpunkt mit Pfad `/v2/mcp` als `ROVO_MCP` eintragen. `ROVO_AUTH_ORIGIN` mit dem freigegebenen Ursprung des OAuth-Ausstellers abgleichen.
+3. Einen vorhandenen vertraulichen Client mit demselben Rückruf verwenden oder nach Freigabe mit Node ab 22.22 einmalig `npm run register` ausführen. Das Skript erstellt `.env.rovo`. Die Werte für `ROVO_ID`, `ROVO_SECRET`, `ROVO_AUTHORIZE` und `ROVO_TOKEN` in die lokale `.env` übernehmen. Beide Dateien vor unbefugtem Zugriff schützen.
+4. In Open WebUI die externe WebUI-URL und einen dauerhaften `WEBUI_SECRET_KEY` prüfen. Für die Verbindungs-ID `relay-atlassian` in Relay `WEBUI_REDIRECT_URI=https://chat.example.com/oauth/clients/mcp:relay-atlassian/callback` mit der eigenen WebUI-Adresse setzen.
+5. Die Registrierung mit `RELAY_REGISTRATION_OPEN=true` kurzzeitig öffnen. `docker compose up -d --force-recreate` ausführen. Über die externe Adresse `/health` abrufen und den Betriebsmodus prüfen. Ein anonymer MCP-Aufruf an `/mcp/atlassian` muss HTTP 401 liefern.
 
-„Lies mit dem Jira-Werkzeug ein für mich sichtbares Projekt. Gib den tatsächlichen Projektschlüssel und den Namen aus. Frage bei mehreren Sites nach.“
+## 4. Open WebUI als Client registrieren
 
-Das Werkzeugergebnis im Chat aufklappen und gegen Jira prüfen. Unter Administration → Nutzungsstatistik müssen Werkzeugaufrufe zu sehen sein. Katalogabrufe allein reichen nicht. Mit einem zweiten Konto und eingeschränktem Zugriff wiederholen. Confluence separat auf einer Site mit freigeschaltetem Produkt testen.
+Unter **Einstellungen → Integrationen → Werkzeuge → Konnektoren → Verbindung hinzufügen** den Typ **MCP** wählen.
 
-Der Pilot hält Clientregistrierungen, Anmeldungen und Statistik im Arbeitsspeicher. Nach einem Neustart in Open WebUI den Client neu registrieren und erneut anmelden. Persönliche Sitzungen laufen spätestens nach 30 Minuten aus. Kein automatischer Refresh im Direktmodus. Diese Version ist für einen begrenzten Test vorgesehen.
+| Feld | Einstellung für den Test |
+| --- | --- |
+| Name | Atlassian über Relay |
+| Verbindungs-ID | `relay-atlassian` |
+| Typ | MCP (Streamable HTTP) |
+| URL | `https://relay.example.com/mcp/atlassian` |
+| Authentifizierung | OAuth 2.1 mit dynamischer Clientregistrierung |
+| Zugriff | Privat |
 
-## 4 · Weitere Dienste
+**Client registrieren** wählen, auf **Registriert** warten und **Speichern** anklicken. Die Verbindung erneut öffnen und die Registrierung kontrollieren. Danach `RELAY_REGISTRATION_OPEN=false` setzen und den Container mit `docker compose up -d --force-recreate` neu erstellen. Die Verbindungs-ID beibehalten.
 
-Unter Server anlegen Name, eindeutige Kennung, öffentliche HTTPS-Zieladresse, Transport, Authentifizierung, Rolle und erlaubte Werkzeugnamen eintragen. Im Portal angelegte Dienste können deaktiviert und erneut aktiviert werden. Das Verzeichnis relay-data sichert die Konfiguration. Interne Ziele und vertrauliche OAuth-Clients über die geschützte Betreiberkonfiguration im regulären Betrieb einrichten. Für den Wechsel zum Entra-Betrieb siehe README. Das Erscheinungsbild im Pilot liegt in relay-data, im Entra-Betrieb in PostgreSQL.
+## 5. Ersten Chat testen
+
+1. Im neuen Chat ein Modell mit Werkzeugunterstützung wählen. Unter **+ → Werkzeuge** den Eintrag **Atlassian über Relay** aktivieren. Alternativ die gespeicherte Verbindung öffnen und **OAuth autorisieren** wählen.
+2. Im selben Browser bei Atlassian anmelden. Den Relay-Rückruf und die richtige Site prüfen. Zunächst nur Lesen und Suchen freigeben. Nach der Rückkehr in Open WebUI prüfen, ob der Konnektor eingeschaltet ist.
+3. Diese Anfrage absenden.
+
+> Lies über Relay ein Jira-Projekt, das ich sehen darf. Gib den tatsächlichen Projektschlüssel und den Namen aus. Frage bei mehreren Sites nach. Falls der Abruf scheitert, zeige den Fehler.
+
+4. Im Chat das Ergebnis des Projektwerkzeugs aufklappen. Projektschlüssel und Namen mit Jira vergleichen. Unter **Nutzungsstatistik** in Relay einen Werkzeugaufruf prüfen. Ein Katalogabruf allein genügt nicht.
+5. Die [Abnahmeliste](README.md#abnahme) mit einem zweiten Konto und einer freigeschalteten Confluence-Site abarbeiten. Schreibzugriff separat in einem freigegebenen Testbereich prüfen.
+
+## Wenn der Ablauf stockt
+
+| Beobachtung | Nächster Prüfschritt |
+| --- | --- |
+| Clientregistrierung abgelehnt | Registrierungsfenster, externe WebUI-URL und Verbindungs-ID abgleichen. |
+| Anbieter verweigert den Rückruf | Exakten Rückruf des Dienstes und Domainliste der zuständigen Organisation prüfen. |
+| HTTP 401 | Persönliche Anmeldung, Ablauf und gewählten Dienst kontrollieren. |
+| HTTP 403 oder fehlendes Werkzeug | Freigaben in Relay, Benutzerrechte beim Anbieter und die von ihm angebotenen Werkzeugnamen vergleichen. |
+| HTTP 404 bei Confluence | Site, Produktverfügbarkeit und Zugriff auf den Bereich prüfen. |
+| HTTP 503 | Betriebsmodus und eingerichtete Route prüfen. |
+
+Für den Regelbetrieb gelten die Hinweise zu [OAuth, Sicherung und Wiederherstellung](BETRIEB.md).

@@ -1,0 +1,128 @@
+#metrics {
+  margin-bottom: 24px;
+}
+.usageTitle,
+.usageFilters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.usageTitle {
+  justify-content: space-between;
+  gap: 14px;
+}
+.usageFilters {
+  max-width: 100%;
+}
+.usageFilters select {
+  padding: 9px 10px;
+  max-width: min(100%, 205px);
+  text-overflow: ellipsis;
+}
+.usageTotals {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 16px;
+  margin: 25px 0;
+}
+.usageTotals strong,
+.usageTotals span {
+  display: block;
+}
+.usageTotals strong {
+  font-size: clamp(22px, 2.4vw, 32px);
+  letter-spacing: -0.04em;
+  overflow-wrap: anywhere;
+  line-height: 1.2;
+}
+.usageTotals span {
+  margin-top: 5px;
+  font-size: 13px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.usageChart {
+  display: flex;
+  gap: clamp(2px, 0.5vw, 7px);
+  align-items: end;
+  margin: 10px 0 22px;
+}
+.usageChart > div {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+}
+.usageChart > div > div {
+  border-radius: 4px 4px 0 0;
+  background: var(--mint);
+  border: 1px solid #0002;
+}
+.usageChart span {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  height: 18px;
+  padding-top: 4px;
+}
+.usageChart > div:first-child {
+  text-align: left;
+}
+.usageChart > div:last-child span {
+  display: flex;
+  justify-content: end;
+}
+.usageScroll {
+  overflow: auto;
+  max-height: 300px;
+  margin-bottom: 16px;
+}
+.usageScroll table {
+  border-collapse: collapse;
+  font-size: 14px;
+  width: 100%;
+  font-variant-numeric: tabular-nums;
+}
+.usageScroll th,
+.usageScroll td {
+  padding: 11px 9px;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+}
+.usageScroll th {
+  position: sticky;
+  top: 0;
+  background: #f6f6f5;
+  font-weight: 600;
+}
+.usageScroll :is(th, td):nth-child(n + 3) {
+  text-align: right;
+  white-space: nowrap;
+}
+.usageScroll td:nth-child(2) {
+  overflow-wrap: anywhere;
+  min-width: 145px;
+}
+#metrics p {
+  margin: 8px 0 0;
+}
+.usageFailed {
+  color: #972d0c;
+}
+@media (max-width: 780px) {
+  .usageTotals {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 520px) {
+  .usageTotals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .usageFilters select {
+    max-width: 100%;
+    width: 100%;
+  }
+  .usageFilters {
+    width: 100%;
+  }
+}

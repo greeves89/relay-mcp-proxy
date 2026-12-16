@@ -1,3 +1,4 @@
+import { usageStats } from "./stats.js";
 import express from "express";
 import { access } from "./services.js";
 import { rateLimit } from "express-rate-limit";
@@ -28,27 +29,25 @@ export function portal(
     adminPin,
     bridgeEnabled,
     setupOnly,
+    statsPath,
   },
 ) {
   const sessions = new Map(),
     history = new Map();
-  const since = Date.now(),
-    usage = new Map();
-  function record(id, tool, result, ms, source = "MCP", service = "atlassian") {
-    if (source === "MCP") {
-      const sum = usage.get(service) || {
-        service,
-        lists: 0,
-        calls: 0,
-        errors: 0,
-        ms: 0,
-      };
-      if (tool === "list") sum.lists++;
-      else sum.calls++;
-      if (result !== "ok") sum.errors++;
-      sum.ms += ms;
-      usage.set(service, sum);
-    }
+  const stats = usageStats(statsPath);
+  function authFailure(service, denied = false) {
+    stats.record(service, "", denied ? "abgelehnt" : "Fehler", 0, "session");
+  }
+  function record(
+    id,
+    tool,
+    result,
+    ms,
+    source = "MCP",
+    service = "atlassian",
+    kind = tool === "list" ? "list" : "call",
+  ) {
+    if (source === "MCP") stats.record(service, tool, result, ms, kind);
     if (!history.has(id) && history.size >= 1000)
       history.delete(history.keys().next().value);
     const items = history.get(id) || [];
@@ -65,6 +64,7 @@ export function portal(
     }
   }
   function expire() {
+    stats.prune();
     const now = Date.now();
     for (const [id, s] of sessions) if (s.until <= now) end(id);
     for (const [id, items] of history) {
@@ -96,7 +96,13 @@ export function portal(
       ),
     ),
   );
-  for (const name of ["index.html", "portal.css", "portal-client.js"]) {
+  for (const name of [
+    "index.html",
+    "portal.css",
+    "portal-client.js",
+    "stats-client.js",
+    "stats.css",
+  ]) {
     app.get(name === "index.html" ? "/" : "/" + name, (req, res) =>
       res.sendFile(fileURLToPath(new URL(name, import.meta.url))),
     );
@@ -129,8 +135,10 @@ export function portal(
         if (
           typeof value !== "string" ||
           !timingSafeEqual(expected, digest(value))
-        )
+        ) {
+          authFailure("Admin-PIN");
           return res.sendStatus(401);
+        }
         login(req, res, {
           id: randomBytes(32).toString("hex"),
           roles: ["Relay.Admin"],
@@ -162,15 +170,32 @@ export function portal(
   app.get("/portal/status", async (req, res) => {
     const { id, roles, until, catalogs } = req.person;
     const admin = roles.includes("Relay.Admin");
+    const statistics = admin ? stats.snapshot() : undefined;
+    const usage = new Map();
+    for (const row of statistics?.rows || []) {
+      if (row.kind === "session") continue;
+      const sum = usage.get(row.service) || {
+        service: row.service,
+        lists: 0,
+        calls: 0,
+        errors: 0,
+        ms: 0,
+      };
+      if (row.kind === "list") sum.lists += row.count;
+      else sum.calls += row.count;
+      sum.errors += row.errors + row.denied;
+      sum.ms += row.ms;
+      usage.set(row.service, sum);
+    }
     const management = admin
       ? {
           origin,
-          since,
+          statistics,
           usage: [...usage.values()],
           bridgeEnabled,
           canManage: !!managed,
           setupOnly,
-          directory: [
+          directory: managed?.describe?.() ?? [
             ...[...directory.values()]
               .filter((d) => !managed?.records.has(d.id))
               .map(({ label, id }) => ({ label, id, enabled: true })),
@@ -327,7 +352,7 @@ export function portal(
     res.clearCookie(key, opts);
     res.sendStatus(204);
   });
-  return { login, record };
+  return { login, record, authFailure, flushStats: stats.flush };
 }
 function inspectResult(result, visit) {
   const stack = [result.structuredContent];

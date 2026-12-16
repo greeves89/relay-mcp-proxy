@@ -30,17 +30,20 @@ export function application({
   services = new Map(),
   settings,
   managed,
+  statsPath,
   adminPin,
   bridge,
   setupOnly = false,
 }) {
   const directory = managed?.directory ?? new Map(services);
-  if (rovo) directory.set("atlassian", legacy(rovo, relay));
+  if (rovo && (!bridge || relay))
+    directory.set("atlassian", legacy(rovo, relay));
   const app = express(),
     states = new Map();
   app.disable("x-powered-by");
   app.use((req, res, next) => {
     res.set({
+      "X-Content-Type-Options": "nosniff",
       "Cache-Control": "no-store",
       "Referrer-Policy": "no-referrer",
       "Content-Security-Policy":
@@ -83,6 +86,7 @@ export function application({
     audit,
     directory,
     managed,
+    statsPath,
     bridgeEnabled: !!bridge,
     adminPin: pilot ? undefined : adminPin,
     setupOnly,
@@ -107,17 +111,13 @@ export function application({
         callback: d.provider ? origin + d.provider.path : null,
         auth: d.auth,
         transport: d.transport,
+        policy: managed?.policy(d.id),
         grants: d.grants,
       })),
     });
   });
   if (bridge) {
-    bridge.install(app);
-    app.use("/mcp", (req, res, next) =>
-      ["/atlassian", "/atlassian/link"].includes(req.path)
-        ? next()
-        : res.sendStatus(503),
-    );
+    bridge.install(app, directory, managed, ui.authFailure);
   } else {
     if (setupOnly) {
       app.use((_, res) =>
@@ -257,14 +257,20 @@ export function application({
   app.use("/mcp", async (req, res, next) => {
     const sid = req.path.split("/")[1];
     const suffix = sid && sid !== "link" ? "/" + sid : "";
+    if (bridge && !suffix) return res.sendStatus(404);
     req.service = directory.get(suffix ? sid : "atlassian");
     if (!req.service) return res.sendStatus(404);
     try {
       const match = /^Bearer ([^ ]+)$/i.exec(req.headers.authorization ?? "");
       if (!match) throw Error();
-      req.identity = await verify(match[1]);
-      if (!req.service.allow(req.identity.roles).size)
-        return res.sendStatus(403);
+      req.identity = await verify(
+        match[1],
+        bridge ? req.service.id : undefined,
+      );
+      req.allowed = bridge
+        ? req.identity.allowed
+        : req.service.allow(req.identity.roles);
+      if (!req.allowed.size) return res.sendStatus(403);
       next();
     } catch {
       res
@@ -280,17 +286,19 @@ export function application({
     }
   });
   app.delete(["/mcp/link", "/mcp/:service/link"], async (req, res) => {
-    await links.remove(req.service.key(req.identity.id));
+    await links.remove(
+      bridge ? req.identity.id : req.service.key(req.identity.id),
+    );
     res.sendStatus(204);
   });
   app.post(
     ["/mcp", "/mcp/:service"],
     express.json({ limit: "1mb" }),
     async (req, res) => {
-      const { id, roles } = req.identity;
-      const allowed = req.service.allow(roles);
+      const { id } = req.identity,
+        allowed = req.allowed;
       const server = new Server(
-        { name: "Relay", version: "0.2.0" },
+        { name: "Relay", version: "0.3.0" },
         { capabilities: { tools: {} } },
       );
       async function run(params) {
@@ -303,6 +311,7 @@ export function application({
             Date.now() - started,
             "MCP",
             req.service.id,
+            params ? "call" : "list",
           );
         const tool = params?.name;
         if (tool !== undefined && !allowed.has(tool)) {
@@ -313,7 +322,9 @@ export function application({
           );
         }
         try {
-          const token = await access(req.service, links, id);
+          const token = bridge
+            ? bridge.access(id, req.service.id)
+            : await access(req.service, links, id);
           const result = await req.service.relay(token, allowed, params);
           audit(id, tool ?? "list", result.isError ? "Fehler" : "ok");
           return result;

@@ -12,6 +12,7 @@ test("Chat → OAuth → persönlicher MCP-Katalog, nur erlaubter Rückruf, Einm
   const b = bridge(
     origin,
     {
+      RELAY_REGISTRATION_OPEN: "true",
       WEBUI_REDIRECT_URI: uri,
       ROVO_ID: "demo",
       ROVO_SECRET: random(),

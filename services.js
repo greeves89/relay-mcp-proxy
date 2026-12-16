@@ -80,11 +80,23 @@ export function registry(definitions = [], dispatcher) {
     }
     const providerInfo = d.auth === "oauth" ? provider(d, dispatcher) : null;
     const fingerprint = createHash("sha256")
-      .update(JSON.stringify([d.id, url.href, d.auth, d.oauth]))
+      .update(
+        JSON.stringify([
+          d.id,
+          url.href,
+          d.auth,
+          d.oauth,
+          d.version ?? null,
+          d.grants,
+          d.transport,
+        ]),
+      )
       .digest("hex");
     result.set(d.id, {
       id: d.id,
       label: d.label,
+      fingerprint,
+      displayUrl: url.origin + url.pathname,
       grants: d.grants,
       transport,
       auth: d.auth,

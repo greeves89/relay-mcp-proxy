@@ -71,7 +71,10 @@ function paint() {
   $("setup").hidden = $("design").hidden = !data?.admin;
   $("metrics").hidden = !data?.admin;
   if (!data?.admin) {
+    document.querySelector(".pill").textContent = "Relay · MCP";
     $("newServer").close();
+    $("deleteServer").close();
+    $("rights").close();
     $("serverList").replaceChildren();
     $("serverForm").reset();
     $("guide").close();
@@ -262,9 +265,6 @@ async function init() {
     $("pinForm").hidden = !mode.pinLogin;
     $("signin").hidden = !!mode.setupOnly;
     if (mode.setupOnly) {
-      document.querySelector(".pill").textContent = mode.bridgeEnabled
-        ? "Atlassian · OAuth"
-        : "Einrichtungsmodus";
       $("welcome").textContent = "Administration";
       $("introText").textContent = mode.pinLogin
         ? "Verwalte MCP-Server und passe das Erscheinungsbild von Relay an."
@@ -379,7 +379,7 @@ async function post(path, values) {
         401: "Bitte erneut anmelden.",
         403: "Keine Berechtigung.",
         400: "Bitte überprüfe deine Eingaben.",
-        409: "Diese Kennung ist bereits vergeben.",
+        409: "Kennung vergeben oder Dienst geändert. Bitte aktualisieren.",
         422: "Keine Gestaltung erkannt. Öffentliche HTTPS-Website prüfen oder Werte selbst setzen.",
         429: "Zu viele Versuche. Bitte warte eine Minute.",
       }[r.status] || "Anfrage fehlgeschlagen.",
@@ -452,7 +452,9 @@ $("setup").onclick = async () => {
         return o;
       }),
     );
-    $("target").value = selected || guide.services[0].id;
+    $("target").value = guide.services.some((s) => s.id === selected)
+      ? selected
+      : guide.services[0].id;
     $("target").onchange = () =>
       renderGuide(
         guide,
@@ -515,19 +517,34 @@ function renderGuide(g, d) {
         "Den exakten Rückruf beim OAuth-Anbieter registrieren. Die App muss den Authorization-Code-Flow mit PKCE unterstützen.",
       );
   }
-  if (g.bridgeEnabled && d.id === "atlassian") {
-    const rights = section("Zugriff · Lesen und Suchen", true);
-    text(
-      rights,
-      "Schreiben ist deaktiviert. Es werden keine Schreibrechte angefordert.",
+  if (g.bridgeEnabled) {
+    address("Verbindungs-ID in Open WebUI", "relay-" + d.id);
+    const config = data.directory.find((x) => x.id === d.id);
+    address(
+      "OAuth-Scopes in Open WebUI",
+      config?.write?.length ? "mcp:read mcp:write" : "mcp:read",
     );
-    for (const [role, names] of Object.entries(d.grants)) {
-      rights.append(item("b", role));
-      text(rights, names.join(", "));
+    if (config?.write?.length)
+      text(
+        out,
+        "Für Schreibzugriff beide Scopes unter Erweitert eintragen und erneut anmelden. Die persönlichen Rechte beim Dienst bleiben maßgeblich.",
+      );
+    if (config?.read) {
+      const tools = section("Freigegebene Werkzeuge", true);
+      text(tools, "Lesen · " + config.read.join(", "));
+      text(tools, "Schreiben · " + (config.write.join(", ") || "Deaktiviert"));
     }
     text(
       out,
-      "Open WebUI → Integrationen → Werkzeuge → MCP (Streamable HTTP). Die konfigurierte Verbindungs-ID verwenden, OAuth 2.1 wählen, Client registrieren und speichern. Im Chat unter + das Werkzeug aktivieren und bei Atlassian anmelden. Erneute Anmeldung nach spätestens 30 Minuten. Nach einem Neustart den Client erneut registrieren.",
+      "Open WebUI → Integrationen → Werkzeuge → MCP (Streamable HTTP). Server-URL und Verbindungs-ID eintragen, OAuth 2.1 wählen, Client registrieren und speichern. Die Verbindung nur den berechtigten Personen freigeben.",
+    );
+    text(
+      out,
+      d.auth === "oauth"
+        ? "Im Chat unter + das Werkzeug aktivieren und beim Anbieter anmelden."
+        : d.auth === "bearer"
+          ? "Im Chat das Werkzeug aktivieren und in Relay das eigene Token hinterlegen."
+          : "Im Chat das Werkzeug aktivieren und den Zugang in Relay bestätigen.",
     );
     return;
   }
@@ -683,31 +700,16 @@ $("pinForm").onsubmit = async (e) => {
   }
 };
 function paintAdmin() {
-  $("since").textContent =
-    "Seit " + new Date(data.since).toLocaleString("de-DE");
-  for (const key of ["calls", "lists", "errors"])
-    $(key).textContent = data.usage.reduce((a, b) => a + b[key], 0);
-  $("byService").replaceChildren(
-    ...data.usage.map((s) =>
-      item(
-        "div",
-        (data.directory.find((x) => x.id === s.service)?.label || s.service) +
-          " · " +
-          s.calls +
-          " Aufrufe · " +
-          s.lists +
-          " Katalogabrufe · " +
-          s.errors +
-          " Fehler/Ablehnungen · Ø " +
-          Math.round(s.ms / (s.calls + s.lists)) +
-          " ms",
-        "serverRow",
-      ),
-    ),
-  );
-
+  window.relayStats?.(data);
+  const enabled = data.directory.filter((s) => s.enabled).length,
+    disabled = data.directory.length - enabled;
+  document.querySelector(".pill").textContent =
+    enabled +
+    (enabled === 1 ? " Dienst" : " Dienste") +
+    " aktiviert" +
+    (disabled ? " · " + disabled + " deaktiviert" : "");
   $("serverHint").textContent = data.bridgeEnabled
-    ? "Atlassian über OAuth aktiv · Weitere Dienste sind im Einrichtungsmodus."
+    ? "Persönliche Anmeldung · Änderungen an Diensten oder Rechten erfordern eine erneute Anmeldung."
     : data.setupOnly
       ? "Einrichtungsmodus · Die persönliche Anmeldung und MCP-Aufrufe sind noch gesperrt."
       : "Wähle einen Dienst für die Einrichtung im Client.";
@@ -719,9 +721,37 @@ function paintAdmin() {
         info = item("div", "");
       info.append(
         item("b", s.label),
+        item(
+          "div",
+          s.id === "atlassian"
+            ? "Atlassian OAuth"
+            : ({
+                none: "Ohne Anmeldung",
+                oauth: "OAuth",
+                bearer: "Bearer-Token",
+              }[s.auth] ?? "Anmeldung laut Konfiguration"),
+          "note",
+        ),
         item("div", data.origin + "/mcp/" + s.id, "note"),
       );
+      if (s.read)
+        info.append(
+          item(
+            "div",
+            s.read.length +
+              " Lesewerkzeuge · " +
+              (s.write.length
+                ? s.write.length + " Schreibwerkzeuge"
+                : "Schreiben aus"),
+            "note",
+          ),
+        );
       row.append(info);
+      if (s.catalog && data.canManage) {
+        const b = item("button", "Berechtigungen");
+        b.onclick = () => openRights(s);
+        row.append(b);
+      }
       if (s.enabled) {
         const b = item("button", "Einrichten");
         b.onclick = () => {
@@ -731,6 +761,9 @@ function paintAdmin() {
         row.append(b);
       } else row.append(item("span", "Inaktiv", "note"));
       if (s.managed) {
+        const edit = item("button", "Bearbeiten");
+        edit.onclick = () => openServer(s);
+        row.append(edit);
         const toggle = item(
           "button",
           s.enabled ? "Deaktivieren" : "Aktivieren",
@@ -738,7 +771,10 @@ function paintAdmin() {
         toggle.onclick = async () => {
           toggle.disabled = true;
           try {
-            await post("services/" + s.id + "/state", { enabled: !s.enabled });
+            await post("services/" + s.id + "/state", {
+              enabled: !s.enabled,
+              revision: s.revision,
+            });
             message();
             await refresh();
           } catch (e) {
@@ -747,7 +783,15 @@ function paintAdmin() {
             toggle.disabled = false;
           }
         };
-        row.append(toggle);
+        const remove = item("button", "Löschen", "danger");
+        remove.onclick = () => {
+          deleting = s;
+          $("deleteHint").textContent =
+            "„" + s.label + "“ mit der Adresse /mcp/" + s.id + " löschen?";
+          $("deleteError").textContent = "";
+          $("deleteServer").showModal();
+        };
+        row.append(toggle, remove);
       }
       return row;
     }),
@@ -766,13 +810,40 @@ function previewServer() {
   }
 }
 $("serverId").oninput = $("auth").onchange = previewServer;
-$("addServer").onclick = () => {
+let editing, deleting, rights;
+$("addServer").onclick = () => openServer();
+function openServer(s) {
+  editing = s;
   $("serverForm").reset();
+  $("serverId").readOnly = !!s;
+  $("createTitle").textContent = s ? "Server bearbeiten" : "MCP-Server anlegen";
+  $("editHint").hidden = !s;
+  if (s)
+    for (const [field, value] of Object.entries({
+      serverLabel: s.label,
+      serverId: s.id,
+      upstream: s.url,
+      role: s.role,
+      toolNames: s.tools.join(", "),
+      writeNames: s.writeTools.join(", "),
+      writeRole: s.writeRole,
+      auth: s.auth,
+      transport: s.transport,
+      authUrl: s.oauth?.authorize,
+      tokenUrl: s.oauth?.token,
+      resource: s.oauth?.resource,
+      clientId: s.oauth?.clientId,
+      scope: s.oauth?.scope,
+    }))
+      $(field).value = value || "";
+  checkWrite();
   $("serverError").textContent = "";
   previewServer();
   $("newServer").showModal();
-};
+}
 $("cancelServer").onclick = () => $("newServer").close();
+$("deleteServer").close();
+$("rights").close();
 $("serverForm").onsubmit = async (e) => {
   e.preventDefault();
   const v = (id) => $(id).value.trim();
@@ -783,6 +854,12 @@ $("serverForm").onsubmit = async (e) => {
     auth: v("auth"),
     url: v("upstream"),
     role: v("role"),
+    revision: editing?.revision,
+    writeTools: v("writeNames")
+      .split(/[,\s]+/)
+      .filter(Boolean),
+    writeRole: v("writeRole"),
+    confirmWrite: $("confirmWrite").checked,
     tools: v("toolNames")
       .split(/[,\s]+/)
       .filter(Boolean),
@@ -797,8 +874,13 @@ $("serverForm").onsubmit = async (e) => {
     };
   $("saveServer").disabled = true;
   try {
-    const r = await post("services", d);
+    const r = await post(
+      editing ? "services/" + editing.id + "/update" : "services",
+      d,
+    );
     $("newServer").close();
+    $("deleteServer").close();
+    $("rights").close();
     message("Server gespeichert · " + r.endpoint);
     selected = d.id;
     await refresh();
@@ -806,5 +888,128 @@ $("serverForm").onsubmit = async (e) => {
     $("serverError").textContent = err.message;
   } finally {
     $("saveServer").disabled = false;
+  }
+};
+function checkWrite() {
+  const enabled = !!$("writeNames").value.trim();
+  $("writeDetails").hidden = !enabled;
+  $("writeRole").required = $("confirmWrite").required = enabled;
+  $("confirmWrite").checked = false;
+}
+$("writeNames").oninput = checkWrite;
+$("cancelDelete").onclick = () => $("deleteServer").close();
+$("deleteNow").onclick = async () => {
+  $("deleteNow").disabled = true;
+  try {
+    await post("services/" + deleting.id + "/delete", {
+      revision: deleting.revision,
+      confirm: deleting.id,
+    });
+    $("deleteServer").close();
+    message("Server gelöscht.");
+    await refresh();
+  } catch (err) {
+    $("deleteError").textContent = err.message;
+  } finally {
+    $("deleteNow").disabled = false;
+  }
+};
+function openRights(s) {
+  rights = s;
+  const group = $("rightsGroups");
+  group.replaceChildren();
+  const seen = new Set(),
+    counters = [];
+  for (const [role, names] of Object.entries(s.catalog)) {
+    const write = role.endsWith(".Write");
+    const box = item("fieldset", "", "toolGroup");
+    box.append(
+      item(
+        "legend",
+        role.split(".")[0] + (write ? " · Schreiben" : " · Lesen"),
+      ),
+    );
+    const all = item("input", ""),
+      title = item("label", "", "grantCheck"),
+      count = item("span", ""),
+      list = item("div", "", "toolList");
+    all.type = "checkbox";
+    title.append(all, count);
+    box.append(title, list);
+    const inputs = [];
+    all.onchange = () => {
+      for (const input of inputs) input.checked = all.checked;
+    };
+    counters.push(() => {
+      const selected = inputs.filter((i) => i.checked).length;
+      all.checked = selected === inputs.length;
+      all.indeterminate = selected > 0 && !all.checked;
+      count.textContent =
+        (all.checked ? "Alle abwählen" : "Alle auswählen") +
+        " · " +
+        selected +
+        " von " +
+        inputs.length;
+    });
+    for (const name of names) {
+      if (seen.has(name)) continue;
+      seen.add(name);
+      const label = item("label", "", "grantCheck"),
+        check = item("input", "");
+      check.type = "checkbox";
+      check.name = write ? "write" : "read";
+      check.value = name;
+      check.checked = s[check.name].includes(name);
+      label.append(check, item("span", name));
+      inputs.push(check);
+      list.append(label);
+    }
+    group.append(box);
+  }
+  group.onchange = () => {
+    for (const update of counters) update();
+    const selected = [...group.querySelectorAll("input[name=write]:checked")];
+    const writes = selected.length > 0;
+    $("rightsConsent").textContent =
+      selected.length +
+      (selected.length === 1 ? " Schreibwerkzeug" : " Schreibwerkzeuge") +
+      " für den Direktbetrieb freigeben." +
+      (selected.some((input) =>
+        /PublicLink|Permissions|RestrictionState/.test(input.value),
+      )
+        ? " Die Auswahl erlaubt Änderungen an Freigaben oder öffentlichen Links."
+        : "");
+    $("rightsConfirm").hidden = !writes;
+    $("confirmRights").checked = false;
+    $("confirmRights").required = writes;
+  };
+  group.onchange();
+  $("rightsError").textContent = "";
+  $("rights").showModal();
+  $("rights").scrollTop = 0;
+}
+$("closeRights").onclick = () => $("rights").close();
+$("rightsForm").onsubmit = async (e) => {
+  e.preventDefault();
+  const form = new FormData(e.target);
+  if (!form.has("read")) {
+    $("rightsError").textContent = "Mindestens ein Lesewerkzeug auswählen.";
+    return;
+  }
+  $("saveRights").disabled = true;
+  try {
+    await post("services/atlassian/permissions", {
+      revision: rights.revision,
+      read: form.getAll("read"),
+      write: form.getAll("write"),
+      confirmWrite: $("confirmRights").checked,
+    });
+    $("rights").close();
+    message("Berechtigungen gespeichert. Bitte erneut anmelden.");
+    await refresh();
+  } catch (err) {
+    $("rightsError").textContent = err.message;
+  } finally {
+    $("saveRights").disabled = false;
   }
 };
