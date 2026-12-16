@@ -1,6 +1,7 @@
 import { adminOidc } from "./admin-oidc.js";
 import { openAudit, operations } from "./operations.js";
 import { ownSkills } from "./own-skills.js";
+import { m365Setup } from "./m365.js";
 import { discovery } from "./discovery.js";
 import { modernRequest, modernResponse } from "./modern.js";
 import { management } from "./directory.js";
@@ -121,6 +122,7 @@ export function application({
   if (managed && !pilot) {
     if (skillsPath) skillsFor = ownSkills(app, managed, origin, skillsPath);
     management(app, managed, origin);
+    if (bridge) m365Setup(app, managed, origin);
     discovery(app, managed, origin, links);
   }
   app.get("/portal/setup", (req, res) => {
@@ -341,7 +343,7 @@ export function application({
           skillsFor(req.service.id),
         );
       const server = new Server(
-        { name: "Relay", version: "0.6.0" },
+        { name: "Relay", version: "0.7.0" },
         { capabilities: { tools: {} } },
       );
       async function run(params) {

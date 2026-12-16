@@ -226,6 +226,17 @@
           <i data-lucide="x"></i>
         </button>
       </div>
+      <details id="m365Preset" hidden>
+        <summary>Microsoft 365 über AI Employee einrichten</summary>
+        <form id="m365Form">
+          <label for="m365Origin">Öffentliche Adresse von AI Employee</label>
+          <input type="url" required id="m365Origin" placeholder="https://agents.example.com" />
+          <p class="note">Die Vorlage registriert Relay bei AI Employee und legt den Dienst m365 mit fünf Lesewerkzeugen für Mail, Kalender und Teams-Chats an. Jede Person verbindet ihr eigenes Konto.</p>
+          <p class="note" id="m365Callback"></p>
+          <button class="primary" id="m365Save">Registrieren und Dienst anlegen</button>
+          <p role="alert" id="m365Error"></p>
+        </form>
+      </details>
       <form id="serverForm">
         <label for="serverLabel">Name</label
         ><input

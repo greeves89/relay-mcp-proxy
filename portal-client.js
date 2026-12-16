@@ -82,6 +82,7 @@ function paint() {
     $("rights").close();
     $("skillEditor").close();
     $("serverList").replaceChildren();
+    $("m365Form").reset();
     $("serverForm").reset();
     $("guide").close();
     $("instructions").replaceChildren();
@@ -848,6 +849,14 @@ let editing, deleting, rights;
 $("addServer").onclick = () => openServer();
 function openServer(s) {
   editing = s;
+  $("m365Preset").hidden =
+    !!s || !data.bridgeEnabled || data.directory.some((d) => d.id === "m365");
+  $("m365Preset").open = false;
+  $("m365Form").reset();
+  $("m365Error").textContent = "";
+  $("m365Callback").textContent =
+    "Rückruf · " + data.origin + "/oauth/m365/callback";
+  $("serverForm").hidden = false;
   $("serverForm").reset();
   $("serverId").readOnly = !!s;
   $("createTitle").textContent = s ? "Server bearbeiten" : "MCP-Server anlegen";
@@ -878,6 +887,29 @@ function openServer(s) {
   previewServer();
   $("newServer").showModal();
 }
+$("m365Preset").ontoggle = () => {
+  $("serverForm").hidden = $("m365Preset").open;
+};
+$("m365Form").onsubmit = async (e) => {
+  e.preventDefault();
+  $("m365Save").disabled = true;
+  $("m365Error").textContent = "Anbieter wird geprüft …";
+  try {
+    const result = await post("services/m365/register", {
+      base: $("m365Origin").value.trim(),
+    });
+    $("newServer").close();
+    selected = "m365";
+    message("Registriert · " + result.endpoint);
+    await refresh();
+  } catch (error) {
+    $("m365Error").textContent =
+      error.message +
+      " Prüfe die öffentliche Basisadresse und die externe MCP-Freigabe in AI Employee.";
+  } finally {
+    $("m365Save").disabled = false;
+  }
+};
 $("cancelServer").onclick = () => $("newServer").close();
 $("deleteServer").close();
 $("rights").close();

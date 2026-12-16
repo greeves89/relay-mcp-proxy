@@ -8,6 +8,12 @@ Relay verbindet Open WebUI mit MCP-Servern. Jeder Dienst erhält eine eigene Adr
 
 *Die Screenshots stammen aus einer lokalen Relay-Instanz mit Beispieldaten. Sie enthalten keine produktiven Verbindungen.*
 
+## Microsoft 365 ab 0.7.0
+
+Im Direktbetrieb unter **Server anlegen → Microsoft 365 über AI Employee einrichten** die öffentliche HTTPS-Basisadresse eingeben. Relay prüft die OAuth-Metadaten und registriert einen eigenen öffentlichen Client mit PKCE. Die Vorlage schaltet fünf Lesewerkzeuge für Mail, Kalender und persönliche Teams-Chats frei. Bereits angelegte Dienste bleiben unverändert.
+
+[Einrichtung, Berechtigungen und Chat-Test](M365.md)
+
 ## Betrieb ab 0.6.0
 
 Unter **Administration → Betrieb** stehen der Sicherungsstatus, die Clientregistrierung, aktive MCP-Sitzungen im Direktbetrieb und die letzten Änderungen an der Konfiguration. Zum Widerruf anhand von Dienst, Kurzkennung und Startzeit die Sitzung prüfen und die Aktion bestätigen. Eine Person kann mehrere Sitzungen besitzen.
