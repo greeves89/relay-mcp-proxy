@@ -1,0 +1,7 @@
+*
+!package*.json
+!app.js
+!proxy.js
+!register.js
+!server.js
+!identity.js

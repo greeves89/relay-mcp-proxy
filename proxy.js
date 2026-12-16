@@ -1,0 +1,143 @@
+import { randomBytes, createCipheriv, createDecipheriv } from "node:crypto";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
+
+const groups = {
+  "Jira.Read": [
+    "getJiraIssue",
+    "searchJiraIssuesUsingJql",
+    "getVisibleJiraProjects",
+    "getJiraProjectIssueTypesMetadata",
+  ],
+  "Confluence.Read": [
+    "getConfluencePage",
+    "getConfluenceSpaces",
+    "getPagesInConfluenceSpace",
+    "searchConfluenceUsingCql",
+    "getConfluencePageDescendants",
+  ],
+};
+export function permissions(roles) {
+  const allowed = new Set();
+  for (const [role, names] of Object.entries(groups))
+    if (roles.includes(role)) {
+      allowed.add("getAccessibleAtlassianResources");
+      for (const name of names) allowed.add(name);
+    }
+  return allowed;
+}
+
+export async function dispatch(client, allowed, params) {
+  if (params) {
+    if (!allowed.has(params.name))
+      throw new McpError(ErrorCode.InvalidParams, "Werkzeug nicht verfügbar");
+    return client.callTool({
+      name: params.name,
+      arguments: params.arguments ?? {},
+    });
+  }
+  const tools = [];
+  let cursor;
+  for (let page = 0; page < 20; page++) {
+    const result = await client.listTools({ cursor });
+    tools.push(...result.tools.filter((t) => allowed.has(t.name)));
+    cursor = result.nextCursor;
+    if (!cursor) return { tools };
+  }
+  throw Error("Zu viele Ergebnisse");
+}
+
+export async function forward(url, token, allowed, params) {
+  const client = new Client({ name: "read-proxy", version: "0.1.0" });
+  const transport = new StreamableHTTPClientTransport(url, {
+    fetch: (target, init) =>
+      fetch(target, {
+        ...init,
+        redirect: "error",
+        signal: AbortSignal.timeout(30000),
+      }),
+    requestInit: { headers: { Authorization: "Bearer " + token } },
+  });
+  try {
+    await client.connect(transport);
+    return await dispatch(client, allowed, params);
+  } finally {
+    await client.close();
+  }
+}
+
+export async function store(db, key) {
+  if (key.length !== 32) throw Error("Schlüssellänge");
+  await db.query(
+    "CREATE TABLE IF NOT EXISTS links (person text PRIMARY KEY, payload text NOT NULL)",
+  );
+  // Pro Person nur ein gleichzeitiger Tokenwechsel. Betrieb mit einer Instanz.
+  const pending = new Map();
+  async function serial(id, fn) {
+    const next = (pending.get(id) ?? Promise.resolve())
+      .catch(() => {})
+      .then(fn);
+    pending.set(id, next);
+    try {
+      return await next;
+    } finally {
+      if (pending.get(id) === next) pending.delete(id);
+    }
+  }
+  async function write(id, t) {
+    if (
+      typeof t.access_token !== "string" ||
+      !t.access_token ||
+      !(Number(t.expires_in) > 0)
+    )
+      throw Error("Ungültige Antwort");
+    const iv = randomBytes(12),
+      c = createCipheriv("aes-256-gcm", key, iv);
+    c.setAAD(Buffer.from(id));
+    const data = c.update(
+      JSON.stringify({
+        access: t.access_token,
+        refresh: t.refresh_token,
+        until: Date.now() + 1000 * t.expires_in,
+      }),
+    );
+    const payload = Buffer.concat([
+      iv,
+      data,
+      c.final(),
+      c.getAuthTag(),
+    ]).toString("base64");
+    await db.query(
+      "INSERT INTO links VALUES ($1,$2) ON CONFLICT(person) DO UPDATE SET payload=EXCLUDED.payload",
+      [id, payload],
+    );
+  }
+  return {
+    save: (id, t) => serial(id, () => write(id, t)),
+    remove: (id) =>
+      serial(id, () => db.query("DELETE FROM links WHERE person=$1", [id])),
+    access: (id, refresh) =>
+      serial(id, async () => {
+        const row = (
+          await db.query("SELECT payload FROM links WHERE person=$1", [id])
+        ).rows[0];
+        if (!row) throw Error("Nicht verbunden");
+        const data = Buffer.from(row.payload, "base64");
+        const c = createDecipheriv("aes-256-gcm", key, data.subarray(0, 12));
+        c.setAAD(Buffer.from(id));
+        c.setAuthTag(data.subarray(-16));
+        const t = JSON.parse(
+          Buffer.concat([c.update(data.subarray(12, -16)), c.final()]),
+        );
+        if (t.until > Date.now() + 60000) return t.access;
+        if (!t.refresh) throw Error("Anmeldung abgelaufen");
+        const fresh = await refresh(t.refresh);
+        await write(id, {
+          ...fresh,
+          refresh_token: fresh.refresh_token ?? t.refresh,
+        });
+        return fresh.access_token;
+      }),
+  };
+}
