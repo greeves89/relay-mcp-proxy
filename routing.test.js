@@ -5,7 +5,7 @@ import { application } from "./app.js";
 import { openDirectory } from "./directory.js";
 import { bridge } from "./bridge.js";
 import { once } from "node:events";
-import { randomBytes, createHash } from "node:crypto";
+import { randomBytes, randomInt, createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 const rnd = () => randomBytes(32).toString("base64url");
@@ -16,6 +16,7 @@ const key = randomBytes(32).toString("base64");
 async function setup(t, scope, lifetime = 100) {
   const path = mkdtempSync(tmpdir() + "/oauth-");
   t.after(() => rmSync(path, { recursive: true, force: true }));
+  const testPin = String(randomInt(1e11, 1e12));
   const managed = await openDirectory(path + "/list.json", [], origin);
   const env = {
     RELAY_REGISTRATION_OPEN: "true",
@@ -57,6 +58,7 @@ async function setup(t, scope, lifetime = 100) {
       bridge: b,
       ...b,
       setupOnly: true,
+      adminPin: testPin,
       managed,
       audit: () => {},
       rovo: { path: "/oauth/callback" },
@@ -135,6 +137,7 @@ async function setup(t, scope, lifetime = 100) {
   const token = (data) =>
     req("/token", { method: "POST", body: new URLSearchParams(data) });
   return {
+    testPin,
     run,
     register,
     auth,
@@ -157,7 +160,7 @@ test("Dauerhafte Clients, verschlüsselte Verbindungen und einmalige Rotation", 
   assert.ok(g.refresh_token);
   x.env.RELAY_REGISTRATION_OPEN = "false";
   await x.run();
-  assert.equal((await x.register("atlassian")).status, 403);
+  assert.equal((await x.register("atlassian")).status, 201);
   await x.verify(g.access_token, "atlassian");
   const input = {
     grant_type: "refresh_token",
@@ -313,4 +316,68 @@ test("Sitzungen migrieren, Rotation überstehen und einzeln widerrufen", async (
     }),
   );
   assert.equal(results.filter(Boolean).length, 1);
+});
+
+test("Mehrere Dienste verlangen eine eindeutige Ressource und getrennte Freigaben", async (t) => {
+  const x = await setup(t);
+  await x.managed.save("docs", {
+    id: "docs",
+    label: "Docs",
+    url: "https://docs.example.com/mcp",
+    role: "Docs.Read",
+    tools: ["lookup"],
+    writeTools: [],
+    auth: "none",
+    transport: "http",
+    enabled: true,
+  });
+  const cb = "http://localhost:5000/callback";
+  const register = () =>
+    x.req("/register", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        redirect_uris: [cb],
+        token_endpoint_auth_method: "none",
+      }),
+    });
+  const auth = (id, service) =>
+    x.req(
+      "/authorize?" +
+        new URLSearchParams({
+          client_id: id,
+          redirect_uri: cb,
+          response_type: "code",
+          state: rnd(),
+          code_challenge_method: "S256",
+          code_challenge: rnd(),
+          ...(service ? { resource: origin + "/mcp/" + service } : {}),
+        }),
+    );
+  const first = await (await register()).json();
+  assert.equal((await auth(first.client_id, "docs")).status, 400);
+  const admin = await x.req("/admin/login", {
+    method: "POST",
+    headers: { origin, "content-type": "application/json" },
+    body: JSON.stringify({ pin: x.testPin }),
+  });
+  const cookie = admin.headers.get("set-cookie").split(";")[0];
+  const change = (action) =>
+    x.req("/portal/services/docs/clients", {
+      method: "POST",
+      headers: { origin, cookie, "content-type": "application/json" },
+      body: JSON.stringify({ profile: "local", action }),
+    });
+  assert.equal((await change("open")).status, 200);
+  const second = await (await register()).json();
+  assert.equal((await auth(first.client_id, "docs")).status, 400);
+  assert.equal((await auth(second.client_id)).status, 400);
+  for (const id of ["docs", "atlassian"])
+    assert.equal((await auth(second.client_id, id)).status, 200);
+  assert.equal((await change("revoke")).status, 200);
+  assert.equal((await auth(second.client_id, "docs")).status, 400);
+  assert.equal((await auth(second.client_id, "atlassian")).status, 200);
+  x.env.RELAY_DCR_DISABLED = "true";
+  assert.equal((await register()).status, 403);
+  assert.equal((await x.register("atlassian")).status, 403);
 });

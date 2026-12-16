@@ -34,15 +34,16 @@ const managed = await openDirectory(
     : [],
   origin,
 );
-const broker = process.env.WEBUI_REDIRECT_URI
-  ? bridge(origin, process.env, fetch, {
-      dbPath: "/data/oauth.sqlite",
-      onRenewal: (provider) =>
-        console.info(
-          provider ? "OAuth erneuert mit Anbieter" : "OAuth erneuert lokal",
-        ),
-    })
-  : null;
+const broker =
+  process.env.WEBUI_REDIRECT_URI || process.env.RELAY_DIRECT === "true"
+    ? bridge(origin, process.env, fetch, {
+        dbPath: "/data/oauth.sqlite",
+        onRenewal: (provider) =>
+          console.info(
+            provider ? "OAuth erneuert mit Anbieter" : "OAuth erneuert lokal",
+          ),
+      })
+    : null;
 const oidc = oidcConfig(process.env);
 if (!oidc && !process.env.ADMIN_PIN)
   throw Error("Admin-Anmeldung konfigurieren");
@@ -51,7 +52,7 @@ const app = application({
   oidc,
   backups,
   auditPath: "/data/admin-audit.json",
-  registrationOpen: process.env.RELAY_REGISTRATION_OPEN === "true",
+  registrationOpen: !!broker && process.env.RELAY_DCR_DISABLED !== "true",
   skillsPath: "/data/skills.json",
   statsPath: "/data/usage.json",
   bridge: broker,

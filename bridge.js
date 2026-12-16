@@ -1,3 +1,4 @@
+import { clientPolicy, matchesCallback } from "./clients.js";
 import express from "express";
 import { rateLimit } from "express-rate-limit";
 import {
@@ -90,18 +91,25 @@ export function bridge(
   { dbPath = ":memory:", onRenewal } = {},
 ) {
   const callback = env.WEBUI_REDIRECT_URI,
-    web = validLink(callback);
-  if (!/^\/oauth\/clients\/mcp:[\w-]+\/callback$/.test(web.pathname))
+    web = !callback && env.RELAY_DIRECT === "true" ? null : validLink(callback);
+  if (web && !/^\/oauth\/clients\/mcp:[\w-]+\/callback$/.test(web.pathname))
     throw Error("Fester WebUI-Rückruf erforderlich");
   const atlassian = env.ROVO_MCP ? adapter(env, exchange) : null;
   const db = openVault(dbPath, env.RELAY_STATE_KEY, origin);
+  const profiles = clientPolicy(
+    db,
+    (id) => !!service(id)?.provider,
+    (id) => managed?.records.get(id)?.instanceId,
+  );
   const flows = new Map(),
     codes = new Map(),
     rotating = new Set();
   const redirectFor = (id) =>
-    id === "atlassian"
-      ? callback
-      : web.origin + "/oauth/clients/mcp:relay-" + id + "/callback";
+    !web
+      ? null
+      : id === "atlassian"
+        ? callback
+        : web.origin + "/oauth/clients/mcp:relay-" + id + "/callback";
   const resource = (id) => origin + "/mcp/" + id;
   const validResource = (id, v) => v === undefined || v === resource(id);
   let directory, managed, onFailure;
@@ -173,12 +181,28 @@ export function bridge(
       "client_secret_post",
       "client_secret_basic",
     ],
-    scopes_supported: ["mcp:read", "mcp:write"],
+    // Manche Clients fordern alle global genannten Scopes an. Schreibrechte stehen nur am Dienst.
+    scopes_supported: ["mcp:read"],
   };
   const expanded = (id, isWrite) =>
     isWrite ? "mcp:read mcp:write" : "mcp:read";
-  const useClient = (id) => {
+  const useClient = (id, sid) => {
     const c = db.get("client", id);
+    if (c?.bindings) {
+      const binding = sid
+        ? c.bindings.find((x) => x.service === sid)
+        : c.bindings.length === 1
+          ? c.bindings[0]
+          : undefined;
+      return binding && profiles.valid(binding)
+        ? { ...c, ...binding }
+        : undefined;
+    }
+    if (c?.profile)
+      return profiles.valid(c) &&
+        c.instance === managed?.records.get(c.service)?.instanceId
+        ? c
+        : undefined;
     return c && redirectFor(c.service) === c.uri.replace(/%3a/i, ":")
       ? c
       : undefined;
@@ -201,7 +225,14 @@ export function bridge(
       [id, secret] = pair;
       method = "client_secret_basic";
     }
-    const c = useClient(id);
+    const grant =
+      req.path === "/revoke" && typeof b.token === "string"
+        ? db.get("access", hash(b.token)) || db.get("refresh", hash(b.token))
+        : b.grant_type === "refresh_token" &&
+            typeof b.refresh_token === "string"
+          ? db.get("refresh", hash(b.refresh_token))
+          : codes.get(b.code);
+    const c = useClient(id, grant?.service);
     if (
       !c ||
       method !== c.method ||
@@ -347,6 +378,25 @@ export function bridge(
     directory = dir;
     managed = state;
     onFailure = authFailure;
+    app.post(
+      "/portal/services/:id/clients",
+      express.json({ limit: "4kb" }),
+      (req, res) => {
+        if (
+          req.headers.origin !== origin ||
+          !req.person?.roles?.includes("Relay.Admin")
+        )
+          return res.sendStatus(403);
+        const id = req.params.id;
+        if (!service(id)) return res.sendStatus(404);
+        const { profile, action, uri } = req.body || {};
+        try {
+          res.json(profiles.update(id, profile, action, uri));
+        } catch {
+          return res.sendStatus(409);
+        }
+      },
+    );
     app.get("/.well-known/oauth-authorization-server", (_, res) =>
       res.json(metadata),
     );
@@ -375,7 +425,7 @@ export function bridge(
       }),
       express.json({ limit: "16kb" }),
       (req, res) => {
-        if (env.RELAY_REGISTRATION_OPEN !== "true")
+        if (env.RELAY_DCR_DISABLED === "true")
           return err(res, "registration_closed", 403);
         const b = req.body || {},
           uris = b.redirect_uris,
@@ -386,11 +436,27 @@ export function bridge(
           typeof uris[0] !== "string"
         )
           return err(res, "invalid_redirect_uri");
-        const id = [...directory.keys()].find(
+        const webId = [...directory.keys()].find(
           (id) =>
             redirectFor(id) === uris[0].replace(/%3a/i, ":") && service(id),
         );
-        if (!id) return err(res, "invalid_redirect_uri");
+        // DCR kennt den Ressourcennamen oft erst beim Start der Anmeldung.
+        const bindings = webId
+          ? []
+          : [...directory.keys()]
+              .filter((id) => service(id))
+              .map((id) => profiles.bind(id, uris[0]))
+              .filter(Boolean);
+        if (!webId && !bindings.length) return err(res, "invalid_redirect_uri");
+        const id = webId || bindings[0].service;
+        const pending = db
+          .entries("client")
+          .filter((x) => x.until < Number.MAX_SAFE_INTEGER);
+        if (
+          pending.length >= 100 ||
+          pending.filter((x) => x.value.uri === uris[0]).length >= 20
+        )
+          return err(res, "temporarily_unavailable", 429);
         if (
           !metadata.token_endpoint_auth_methods_supported.includes(method) ||
           db.count("client") >= 500
@@ -402,12 +468,12 @@ export function bridge(
           "client",
           client_id,
           {
+            ...(webId ? { service: id } : { bindings }),
             method,
             digest: client_secret ? hash(client_secret) : null,
             uri: uris[0],
-            service: id,
           },
-          Date.now() + day,
+          Date.now() + 1800000,
         );
         res.status(201).json({
           client_id,
@@ -416,19 +482,25 @@ export function bridge(
           token_endpoint_auth_method: method,
           grant_types: metadata.grant_types_supported,
           response_types: ["code"],
-          scope: expanded(id, service(id).policy.write.length),
+          scope: expanded(
+            id,
+            bindings.length > 1 ? false : service(id).policy.write.length,
+          ),
         });
       },
     );
     app.get("/authorize", (req, res) => {
       cleanFlows();
       const q = req.query,
-        c = useClient(q.client_id),
+        c = useClient(
+          q.client_id,
+          [...directory.keys()].find((id) => resource(id) === q.resource),
+        ),
         target = c && service(c.service);
       if (
         !c ||
         !target ||
-        q.redirect_uri !== c.uri ||
+        !matchesCallback(c, q.redirect_uri) ||
         q.response_type !== "code" ||
         !validResource(c.service, q.resource) ||
         typeof q.state !== "string" ||
@@ -473,6 +545,7 @@ export function bridge(
         verifier,
         q,
         service: c.service,
+        external: !!c.profile,
         write,
         rev,
         until: Date.now() + 300000,
@@ -485,7 +558,7 @@ export function bridge(
         path: "/",
         maxAge: 300000,
       });
-      if (!provider || (write && c.service !== "atlassian")) {
+      if (c.profile || !provider || (write && c.service !== "atlassian")) {
         const bearer = d.auth === "bearer";
         return res
           .type("html")
@@ -493,7 +566,12 @@ export function bridge(
             '<!doctype html><html lang="de"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/portal.css"><title>Relay · Freigabe</title><main class="wrap"><article><h1>' +
               esc(d.label) +
               "</h1><p>" +
-              esc(d.displayUrl) +
+              esc(d.displayUrl || resource(c.service)) +
+              (c.profile
+                ? "</p><p>Rückruf an " +
+                  esc(q.redirect_uri) +
+                  "</p><p>Nur bestätigen, wenn du diese Anmeldung selbst gestartet hast."
+                : "") +
               "</p><h2>Lesen</h2><p>" +
               esc(policy.read.join(", ")) +
               "</p>" +
@@ -537,7 +615,13 @@ export function bridge(
       (req, res) => {
         if (req.headers.origin !== origin) return res.sendStatus(403);
         const f = consume(req, req.body?.state);
-        if (!f || f.service === "atlassian" || f.sent) return err(res);
+        if (
+          !f ||
+          (!f.external && f.service === "atlassian") ||
+          f.sent ||
+          !useClient(f.q.client_id, f.service)
+        )
+          return err(res);
         if (req.body.approve !== "yes") return finish(f, res, null);
         const { d, provider } = service(f.service);
         if (provider) {
@@ -561,6 +645,7 @@ export function bridge(
           target = f && service(f.service);
         if (
           !target?.provider ||
+          (f.external && (!f.sent || !useClient(f.q.client_id, f.service))) ||
           req.path !== target.provider.path ||
           (f.write && f.service !== "atlassian" && !f.sent)
         )
@@ -606,7 +691,7 @@ export function bridge(
           flow.q.client_id !== c.id ||
           flow.service !== c.service ||
           service(c.service)?.rev !== flow.rev ||
-          b.redirect_uri !== c.uri ||
+          b.redirect_uri !== flow.q.redirect_uri ||
           b.grant_type !== "authorization_code" ||
           typeof b.code_verifier !== "string" ||
           hash(b.code_verifier) !== flow.q.code_challenge
@@ -634,7 +719,7 @@ export function bridge(
       !g ||
       sid !== g.service ||
       service(sid)?.rev !== g.rev ||
-      !useClient(g.client)
+      !useClient(g.client, g.service)
     )
       throw Error();
     return g;
@@ -658,7 +743,8 @@ export function bridge(
     for (const kind of ["access", "refresh"]) {
       for (const { value: g, until } of db.entries(kind)) {
         const target = service(g.service);
-        if (!target || target.rev !== g.rev || !useClient(g.client)) continue;
+        if (!target || target.rev !== g.rev || !useClient(g.client, g.service))
+          continue;
         rows.set(g.sessionId, { grant: g, expires: until });
       }
     }
@@ -686,6 +772,9 @@ export function bridge(
     });
   }
   return {
+    webuiEnabled: !!web,
+    clientProfiles: profiles.describe,
+    webuiCallback: redirectFor,
     listSessions,
     revokeSession,
     install,

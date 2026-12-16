@@ -34,7 +34,7 @@ Die nachfolgend beschriebene Version erweitert diesen Pilot. Vor einer Freigabe 
 
 ## Zwei Protokollversionen an einer Adresse
 
-Ab Version 0.4.0 bedienen dieselben MCP-Adressen ältere Clients über `initialize` und moderne Clients über `server/discover` nach Revision `2026-07-28`. Eine bestehende Verbindung behält ihre Einstellungen. Ein neuer Client braucht einen für ihn zugelassenen Anmeldeweg. Die dynamische Registrierung im Direktbetrieb bleibt auf die konfigurierten WebUI-Rückrufe begrenzt.
+Ab Version 0.4.0 bedienen dieselben MCP-Adressen ältere Clients über `initialize` und moderne Clients über `server/discover` nach Revision `2026-07-28`. Eine bestehende Verbindung behält ihre Einstellungen. Ein neuer Client braucht einen für ihn zugelassenen Anmeldeweg. Ab 0.7.1 lassen sich [lokale Programme und Web-Clients](BETRIEB.md#weitere-clients) separat freigeben. Der OAuth-Rückruf von Open WebUI bleibt unverändert.
 
 | Gegenstelle | Älterer Client | Moderner Client |
 | --- | --- | --- |
@@ -62,7 +62,7 @@ Die Admin-PIN gehört ausschließlich ins Relay-Portal. Für die direkte OAuth-V
 1. **Einrichten** beim gewünschten Dienst öffnen. Die Server-URL in die MCP-Verbindung von Open WebUI kopieren.
 2. Beim OAuth-Anbieter den angezeigten Rückruf registrieren. Die Organisation muss den Rückruf auch in ihrer Freigabeliste zulassen.
 3. In Open WebUI unter **Integrationen → Werkzeuge → Konnektoren** eine Verbindung mit **MCP (Streamable HTTP)** und **OAuth 2.1** anlegen. Die Verbindungs-ID muss zum in Relay hinterlegten Rückruf passen. Für den ersten Test den Zugriff privat lassen.
-4. **Client registrieren** und **Speichern** wählen. Das Registrierungsfenster anschließend wieder schließen. Einzelheiten stehen im [Schnellstart](SCHNELLSTART.md).
+4. **Client registrieren** und **Speichern** wählen. Relay akzeptiert zugelassene Rückrufe automatisch. Dafür ist kein Terminal nötig. Einzelheiten stehen im [Schnellstart](SCHNELLSTART.md).
 5. Im neuen Chat über **+ → Werkzeuge** den Dienst aktivieren. Site und Rechte überprüfen und die persönliche Anmeldung im selben Browser abschließen.
 
 | Adresse | Beispiel für den Atlassian-Adapter |

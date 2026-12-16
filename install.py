@@ -2,12 +2,10 @@
 import argparse
 import base64
 import getpass
-import json
 import os
 from pathlib import Path
 import re
 import secrets
-import select
 import signal
 import subprocess
 import sys
@@ -16,7 +14,6 @@ import time
 import warnings
 
 COMPOSE = ['docker', 'compose', '-f', 'compose.yaml']
-UP = ['up', '-d', '--no-deps', '--force-recreate', 'relay']
 MARK = '.relay-installiert'
 
 
@@ -49,10 +46,66 @@ def yes(label):
     return input(label + ' [j/N] > ').strip().lower() in ('j', 'ja')
 
 
-def guard():
-    for path in ('.env', '.env.rovo', 'relay-data', MARK):
+def prepared():
+    for path in ('.env.rovo', MARK):
         if os.path.lexists(path):
-            raise Stop(path + ' ist vorhanden. Keine Änderung. Siehe INSTALLATION.md.')
+            raise Stop(path + ' vorhanden. Siehe INSTALLATION.md.')
+    folder = Path('relay-data')
+    if os.path.lexists(folder) and (folder.is_symlink() or not folder.is_dir() or any(folder.iterdir())):
+        raise Stop('Vorhandene Daten bleiben unverändert. Siehe INSTALLATION.md.')
+    env = Path('.env')
+    if not os.path.lexists(env):
+        return None
+    if env.is_symlink() or not env.is_file() or env.stat().st_nlink != 1:
+        raise Stop('Nur eine reguläre .env kann übernommen werden.')
+    fields = {}
+    allowed = {'PUBLIC_ORIGIN', 'ADMIN_PIN', 'RELAY_STATE_KEY', 'WEBUI_REDIRECT_URI',
+               'RELAY_ENTRYPOINT', 'RELAY_REGISTRATION_OPEN'}
+    with env.open() as stream:
+        for line in stream:
+            if not line.strip() or line.lstrip().startswith('#'):
+                continue
+            name, sep, value = line.strip().partition('=')
+            if not sep or name in fields or (value and name not in allowed):
+                raise Stop('Vorhandene Sonderkonfiguration. Bitte manuell prüfen.')
+            fields[name] = value
+    if fields.get('RELAY_ENTRYPOINT') not in ('', None, 'pending.js') or fields.get('RELAY_REGISTRATION_OPEN') not in (None, '', 'false'):
+        raise Stop('Für diese Betriebsart ist eine manuelle Prüfung erforderlich.')
+    if fields.get('ADMIN_PIN') and not re.fullmatch('[0-9]{12,32}', fields['ADMIN_PIN']):
+        raise Stop('ADMIN_PIN in .env prüfen. Erforderlich sind 12 bis 32 Ziffern.')
+    try:
+        if fields.get('RELAY_STATE_KEY') and len(base64.b64decode(fields['RELAY_STATE_KEY'], validate=True)) != 32:
+            raise ValueError()
+        if fields.get('PUBLIC_ORIGIN'):
+            origin(fields['PUBLIC_ORIGIN'])
+        callback = fields.get('WEBUI_REDIRECT_URI')
+        if callback:
+            suffix = '/oauth/clients/mcp:relay-atlassian/callback'
+            if not callback.endswith(suffix):
+                raise ValueError()
+            origin(callback[:-len(suffix)])
+    except ValueError:
+        raise Stop('Schlüssel oder Adresse in .env ungültig. Keine Änderung.') from None
+    return fields
+
+
+def save_prepared(before, relay, chat, pin):
+    import shutil
+    if prepared() != before:
+        raise Stop('Konfiguration während der Eingabe geändert. Bitte neu starten.')
+    if before is None:
+        write_config(relay, chat, pin)
+        return
+    suffix = secrets.token_hex(6)
+    backup = '.env.backup-' + suffix
+    with open('.env', 'rb') as src, os.fdopen(os.open(backup, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), 'wb') as dst:
+        shutil.copyfileobj(src, dst)
+        dst.flush()
+        os.fsync(dst.fileno())
+    print('Sicherung angelegt', backup)
+    tmp = '.env.new-' + suffix
+    write_config(relay, chat, pin, before.get('RELAY_STATE_KEY'), tmp)
+    os.replace(tmp, '.env')
 
 
 def run(args, data=None, capture=False):
@@ -68,12 +121,14 @@ def run(args, data=None, capture=False):
     return result.stdout
 
 
-def write_config(relay, chat, pin):
-    key = base64.b64encode(secrets.token_bytes(32)).decode()
+def write_config(relay, chat, pin, key=None, path='.env'):
+    key = key or base64.b64encode(secrets.token_bytes(32)).decode()
     values = dict(RELAY_ENTRYPOINT='pending.js', PUBLIC_ORIGIN=relay, ADMIN_PIN=pin,
                   WEBUI_REDIRECT_URI=chat + '/oauth/clients/mcp:relay-atlassian/callback',
-                  RELAY_STATE_KEY=key, RELAY_REGISTRATION_OPEN='false')
-    fd = os.open('.env', os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+                  RELAY_STATE_KEY=key)
+    if not chat:
+        values.update(WEBUI_REDIRECT_URI='', RELAY_DIRECT='true')
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, 'w') as f:
         for name, value in values.items():
             f.write(name + '=' + value + '\n')
@@ -84,6 +139,9 @@ def atlassian(relay):
     print('Die Registrierung erzeugt einmalig einen OAuth-Client bei Atlassian.')
     mcp = ask_url('MCP-Ursprung von Atlassian') + '/v2/mcp'
     auth = ask_url('Freigegebener OAuth-Ursprung')
+    while auth == mcp[:-7]:
+        print('Der OAuth-Aussteller hat eine andere Adresse als der MCP-Server.')
+        auth = ask_url('Freigegebener OAuth-Ursprung')
     print('Ziel', mcp, '· Aussteller', auth)
     if not yes('Rückruf freigegeben und Client jetzt registrieren?'):
         return
@@ -110,10 +168,9 @@ def atlassian(relay):
     folder.rmdir()
 
 
-def health(opened=False):
+def health():
     # Die Anwendung prüft den öffentlichen Host auch bei lokalen Aufrufen.
     code = """const u=new URL(process.env.PUBLIC_ORIGIN);
-    if ((process.env.RELAY_REGISTRATION_OPEN==='true')!==OPENED) process.exit(1);
     require('node:http').get({hostname:'127.0.0.1',port:3000,path:'/health',
       headers:{host:u.host}},r=>{let b='';r.on('data',x=>b+=x);r.on('end',()=>{
       const v=JSON.parse(b);if(r.statusCode!==200||!v.ready||v.mode!=='bridge')process.exit(1);
@@ -121,34 +178,20 @@ def health(opened=False):
     for _ in range(20):
         try:
             address = run(COMPOSE + ['exec', '-T', 'relay', 'node', '-e',
-                          code.replace('OPENED', json.dumps(opened))], capture=True)
+                          code], capture=True)
             return origin(address.strip())
         except (Stop, ValueError):
             time.sleep(1)
-    raise Stop('Betriebszustand nicht bestätigt. Bitte docker compose ps prüfen.')
-
-
-def wait_for_enter():
-    print('In Open WebUI „Client registrieren“ wählen und speichern. Danach Enter drücken.')
-    if select.select([sys.stdin], [], [], 180)[0]:
-        sys.stdin.readline()
-
-
-def window():
-    try:
-        run(COMPOSE + ['-f', '-'] + UP,
-            data='services:\n  relay:\n    environment:\n      RELAY_REGISTRATION_OPEN: "true"\n')
-        health(True)
-        wait_for_enter()
-    finally:
-        print('Registrierung wird geschlossen …')
-        run(COMPOSE + UP)
-        health(False)
-        print('Registrierung geschlossen und geprüft.')
+    print('Lokaler Healthcheck fehlgeschlagen. Keine erneute OAuth-Registrierung durchführen.')
+    run(COMPOSE + ['ps', '-a', 'relay'])
+    raise Stop('Containerstatus und Startmeldungen prüfen. Danach sh install.sh --check ausführen.')
 
 
 def install():
-    guard()
+    before = prepared()
+    if before is not None and not yes('Vorbereitete .env sichern und gültige Werte übernehmen?'):
+        raise Stop('Keine Änderung.')
+    values = before or {}
     if os.geteuid() not in (0, 1000):
         raise Stop('Erstinstallation als root oder mit UID 1000 ausführen.')
     project = re.sub('[^a-z0-9_-]', '', Path.cwd().name.lower()).lstrip('-_')
@@ -162,43 +205,62 @@ def install():
         except OSError:
             raise Stop('Port 17321 ist bereits belegt oder nicht nutzbar.')
     print('1/4  Adressen')
-    relay = ask_url('Öffentliche Relay-Adresse')
-    chat = ask_url('Öffentliche Open-WebUI-Adresse')
+    relay = values.get('PUBLIC_ORIGIN')
+    if not relay or relay.rstrip('/') == 'https://relay.example.com':
+        relay = ask_url('Öffentliche Relay-Adresse')
+    relay = origin(relay)
+    print('Relay', relay)
+    chat = values.get('WEBUI_REDIRECT_URI', '').split('/oauth/clients/')[0]
+    while not chat:
+        entered = input('Open-WebUI-Adresse mit https:// oder - für andere Clients > ').strip()
+        if entered == '-':
+            break
+        try:
+            chat = origin(entered)
+        except ValueError:
+            print('HTTPS-Adresse ohne Pfad oder - eingeben.')
     if relay == chat:
         raise Stop('Relay benötigt einen eigenen Ursprung.')
     print('2/4  Administration · PIN mit 12 bis 32 zufälligen Ziffern im Passwortmanager sichern.')
     warnings.simplefilter('error', getpass.GetPassWarning)
-    while True:
+    pin = values.get('ADMIN_PIN')
+    if pin:
+        print('Vorbereitete PIN wird beibehalten.')
+    while not pin:
         pin = getpass.getpass('Admin-PIN > ')
         if re.fullmatch('[0-9]{12,32}', pin) and pin == getpass.getpass('PIN wiederholen > '):
             break
+        pin = None
         print('Länge, Ziffern und Übereinstimmung prüfen.')
-    print('3/4  Erstinstallation', relay, '→ 127.0.0.1:17321 · Open WebUI', chat)
+    print('3/4  Erstinstallation', relay, '→ 127.0.0.1:17321 · Open WebUI', chat or 'deaktiviert')
     if not yes('Konfiguration erstellen, Image bauen und Relay starten?'):
         raise Stop('Abgebrochen. Keine Konfiguration angelegt.')
-    guard()
-    write_config(relay, chat, pin)
-    os.mkdir('relay-data', 0o700)
+    save_prepared(before, relay, chat, pin)
+    if not Path('relay-data').exists():
+        os.mkdir('relay-data', 0o700)
     if os.geteuid() == 0:
         os.chown('relay-data', 1000, 1000)
+    os.chmod('relay-data', 0o700)
     Path(MARK).touch(exist_ok=False)
-    print('Bitte .env mit dem neuen Zustandsschlüssel getrennt und verschlüsselt sichern.')
+    print('Bitte .env mit dem Zustandsschlüssel getrennt und verschlüsselt sichern.')
     run(COMPOSE + ['build', 'relay'])
     if yes('Atlassian Cloud jetzt einrichten?'):
         atlassian(relay)
     print('4/4  Start und Prüfung')
     run(COMPOSE + ['up', '-d', '--no-deps', 'relay'])
     address = health()
-    print('Relay ist lokal bereit. Registrierung geschlossen.')
+    print('Relay ist lokal bereit. Zugelassene Clients registrieren sich automatisch.')
     print('Reverse-Proxy mit TLS und unverändertem Host-Header auf 127.0.0.1:17321 einrichten.')
     print('Extern prüfen', address + '/health', '· Administration', address)
     print('Für M365 im Portal „Server anlegen“ öffnen. Anleitung in M365.md.')
-    print('Bei vorbereitetem Open-WebUI-Dialog ./install.sh --register ausführen.')
+    print('Lokale Clients im Portal unter Einrichtung freigeben.')
+    if chat:
+        print('In Open WebUI OAuth 2.1 wählen, Client registrieren und speichern.')
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--register', action='store_true', help='Registrierung kurz öffnen')
+    parser.add_argument('--register', action='store_true', help='Hinweis zur automatischen Registrierung')
     parser.add_argument('--check', action='store_true', help='Laufenden Direktbetrieb prüfen')
     args = parser.parse_args()
     os.umask(0o077)
@@ -211,14 +273,9 @@ def main():
     run(['docker', 'compose', 'version'], capture=True)
     run(['docker', 'info'], capture=True)
     if args.check:
-        print('Direktbetrieb bereit, Registrierung geschlossen.', health())
+        print('Direktbetrieb bereit.', health())
     elif args.register:
-        if not Path(MARK).is_file() or not Path('.env').is_file() or Path('.env').is_symlink():
-            raise Stop('Nur für die vom Assistenten angelegte Installation.')
-        print('Relay wird zweimal neu gestartet. Beide Neustarts unterbrechen laufende Anmeldungen.')
-        print('Aktiver Dienst', health())
-        if yes('Clientregistrierung jetzt für bis zu 180 Sekunden öffnen?'):
-            window()
+        print('Kein Zeitfenster nötig. Direkt im Client registrieren. Freigaben unter Einrichtung prüfen.')
     else:
         install()
 

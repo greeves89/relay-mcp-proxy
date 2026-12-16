@@ -131,6 +131,7 @@ export function application({
     res.json({
       origin,
       bridgeEnabled: !!bridge,
+      webuiEnabled: bridge?.webuiEnabled,
       canManage: !!managed,
       setupOnly,
       issuer: setupOnly ? null : issuer,
@@ -140,6 +141,8 @@ export function application({
         id: d.id,
         label: d.label,
         endpoint: origin + "/mcp/" + d.id,
+        clients: bridge?.clientProfiles?.(d.id),
+        webuiCallback: bridge?.webuiCallback?.(d.id),
         callback: d.provider ? origin + d.provider.path : null,
         auth: d.auth,
         transport: d.transport,
@@ -343,7 +346,7 @@ export function application({
           skillsFor(req.service.id),
         );
       const server = new Server(
-        { name: "Relay", version: "0.7.0" },
+        { name: "Relay", version: "0.7.1" },
         { capabilities: { tools: {} } },
       );
       async function run(params) {

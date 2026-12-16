@@ -92,7 +92,7 @@ export async function modernResponse(req, res, origin, run, token, own = []) {
   call = catalog(d, req.allowed, own, call);
   const handler = createMcpHandler(() => {
     const server = new Server(
-      { name: "Relay", version: "0.7.0" },
+      { name: "Relay", version: "0.7.1" },
       {
         capabilities: {
           tools: {},

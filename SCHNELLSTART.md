@@ -30,7 +30,7 @@ Die lokale `.env` in einem geschützten Editor bearbeiten. Alle Adressen mit `ex
 | `ADMIN_PIN` | 16 zufällige Ziffern aus einem Passwortmanager oder leer bei konfiguriertem [OIDC](OIDC.md) |
 | `RELAY_ENTRYPOINT` | `pending.js` |
 | `RELAY_STATE_KEY` | Eigener Schlüssel aus 32 zufälligen Bytes in Base64. Dauerhaft und getrennt vom Datenordner sichern. |
-| `RELAY_REGISTRATION_OPEN` | Zunächst `false` |
+| `RELAY_DCR_DISABLED` | Optional. Mit `true` alle Neuregistrierungen sperren. |
 
 ```sh
 docker compose up -d --build
@@ -46,7 +46,7 @@ Die externe Relay-Adresse öffnen und mit dem freigegebenen persönlichen Konto 
 2. In `.env` den offiziellen Rovo-MCP-v2-Endpunkt mit Pfad `/v2/mcp` als `ROVO_MCP` eintragen. `ROVO_AUTH_ORIGIN` mit dem freigegebenen Ursprung des OAuth-Ausstellers abgleichen.
 3. Einen vorhandenen vertraulichen Client mit demselben Rückruf verwenden oder nach Freigabe mit Node ab 22.22 einmalig `npm run register` ausführen. Das Skript erstellt `.env.rovo`. Die Werte für `ROVO_ID`, `ROVO_SECRET`, `ROVO_AUTHORIZE` und `ROVO_TOKEN` in die lokale `.env` übernehmen. Beide Dateien vor unbefugtem Zugriff schützen.
 4. In Open WebUI die externe WebUI-URL und einen dauerhaften `WEBUI_SECRET_KEY` prüfen. Für die Verbindungs-ID `relay-atlassian` in Relay `WEBUI_REDIRECT_URI=https://chat.example.com/oauth/clients/mcp:relay-atlassian/callback` mit der eigenen WebUI-Adresse setzen.
-5. Die Registrierung mit `RELAY_REGISTRATION_OPEN=true` kurzzeitig öffnen. `docker compose up -d --force-recreate` ausführen. Über die externe Adresse `/health` abrufen und den Betriebsmodus prüfen. Ein anonymer MCP-Aufruf an `/mcp/atlassian` muss HTTP 401 liefern.
+5. Die Konfiguration speichern. `docker compose up -d --force-recreate` ausführen. Über die externe Adresse `/health` abrufen und den Betriebsmodus prüfen. Ein anonymer MCP-Aufruf an `/mcp/atlassian` muss HTTP 401 liefern.
 
 ## 4. Open WebUI als Client registrieren
 
@@ -61,7 +61,7 @@ Unter **Einstellungen → Integrationen → Werkzeuge → Konnektoren → Verbin
 | Authentifizierung | OAuth 2.1 mit dynamischer Clientregistrierung |
 | Zugriff | Privat |
 
-**Client registrieren** wählen, auf **Registriert** warten und **Speichern** anklicken. Die Verbindung erneut öffnen und die Registrierung kontrollieren. Danach `RELAY_REGISTRATION_OPEN=false` setzen und den Container mit `docker compose up -d --force-recreate` neu erstellen. Die Verbindungs-ID beibehalten.
+**Client registrieren** wählen, auf **Registriert** warten und **Speichern** anklicken. Die Verbindung erneut öffnen und die Registrierung kontrollieren. Relay nimmt erlaubte Rückrufe automatisch an. Die Verbindungs-ID beibehalten.
 
 ## 5. Ersten Chat testen
 
@@ -78,7 +78,7 @@ Unter **Einstellungen → Integrationen → Werkzeuge → Konnektoren → Verbin
 
 | Beobachtung | Nächster Prüfschritt |
 | --- | --- |
-| Clientregistrierung abgelehnt | Registrierungsfenster, externe WebUI-URL und Verbindungs-ID abgleichen. |
+| Clientregistrierung abgelehnt | Dienstfreigabe, externe WebUI-URL und Verbindungs-ID abgleichen. |
 | Anbieter verweigert den Rückruf | Exakten Rückruf des Dienstes und Domainliste der zuständigen Organisation prüfen. |
 | HTTP 401 | Persönliche Anmeldung, Ablauf und gewählten Dienst kontrollieren. |
 | HTTP 403 oder fehlendes Werkzeug | Freigaben in Relay, Benutzerrechte beim Anbieter und die von ihm angebotenen Werkzeugnamen vergleichen. |
