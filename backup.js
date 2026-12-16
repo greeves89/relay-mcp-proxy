@@ -13,18 +13,19 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 const magic = Buffer.from("RELAY-BACKUP-1\n");
-const allowed = [
+export const allowed = [
+  "admin-audit.json",
   "skills.json",
   "services.json",
   "appearance.json",
   "usage.json",
   "oauth.sqlite",
 ];
-const limit = 128 * 1024 * 1024;
+export const limit = 128 * 1024 * 1024;
 function requireThat(ok) {
   if (!ok) throw Error();
 }
-function read(path, max) {
+export function read(path, max) {
   const fd = openSync(
     path,
     constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
@@ -51,12 +52,21 @@ function backup(key, dir, target) {
   requireThat(lstatSync(dir).isDirectory());
   const names = readdirSync(dir);
   requireThat(!names.some((n) => n.startsWith("oauth.sqlite-")));
+  const files = new Map();
+  let remaining = limit;
+  for (const name of allowed) {
+    if (!names.includes(name)) continue;
+    const contents = read(join(dir, name), remaining);
+    remaining -= contents.length;
+    files.set(name, contents);
+  }
+  return pack(key, files, target);
+}
+export function pack(key, files, target) {
   const manifest = [],
     parts = [];
   let size = magic.length + 12 + 16;
-  for (const name of allowed) {
-    if (!names.includes(name)) continue;
-    const contents = read(join(dir, name), limit - size);
+  for (const [name, contents] of files) {
     check(name, contents);
     parts.push(contents);
     size += contents.length;
@@ -83,7 +93,7 @@ function backup(key, dir, target) {
   });
   return manifest.map(([name]) => name);
 }
-function unpack(key, source, target) {
+export function unpack(key, source, target) {
   const bytes = read(source, limit);
   requireThat(
     bytes.length > magic.length + 28 &&
@@ -137,31 +147,40 @@ function unpack(key, source, target) {
   }
   return [...files.keys()];
 }
-try {
-  const [action, source, target, ...extra] = process.argv.slice(2);
-  requireThat(
-    source &&
-      !extra.length &&
-      (action === "verify"
-        ? target === undefined
-        : (action === "backup" || action === "restore") && target),
-  );
-  const raw = process.env.RELAY_BACKUP_KEY;
+export function backupKey(env) {
+  const raw = env.RELAY_BACKUP_KEY;
   const key = Buffer.from(raw || "", "base64");
-  requireThat(
+  if (!(
     key.length === 32 &&
-      key.toString("base64") === raw &&
-      raw !== process.env.RELAY_STATE_KEY &&
-      raw !== process.env.VAULT_KEY,
-  );
-  const names =
-    action === "backup"
-      ? backup(key, source, target)
-      : unpack(key, source, target);
-  console.log("Erfolgreich geprüft – " + names.join(", "));
-} catch {
-  console.error(
-    "Aktion fehlgeschlagen. Argumente, Schlüssel, Dateiformat, Speicherplatz und neue Zielpfade prüfen. Unvollständige Ausgaben nicht verwenden.",
-  );
-  process.exitCode = 1;
+    key.toString("base64") === raw &&
+    ![env.RELAY_STATE_KEY, env.VAULT_KEY].some(
+      (value) => value && Buffer.from(value, "base64").equals(key),
+    )
+  ))
+    throw Error(
+      "RELAY_BACKUP_KEY muss ein separater Base64-Schlüssel mit 32 Bytes sein",
+    );
+  return key;
 }
+if (import.meta.main)
+  try {
+    const [action, source, target, ...extra] = process.argv.slice(2);
+    requireThat(
+      source &&
+        !extra.length &&
+        (action === "verify"
+          ? target === undefined
+          : (action === "backup" || action === "restore") && target),
+    );
+    const key = backupKey(process.env);
+    const names =
+      action === "backup"
+        ? backup(key, source, target)
+        : unpack(key, source, target);
+    console.log("Erfolgreich geprüft – " + names.join(", "));
+  } catch {
+    console.error(
+      "Aktion fehlgeschlagen. Argumente, Schlüssel, Dateiformat, Speicherplatz und neue Zielpfade prüfen. Unvollständige Ausgaben nicht verwenden.",
+    );
+    process.exitCode = 1;
+  }

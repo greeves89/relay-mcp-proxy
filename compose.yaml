@@ -4,7 +4,7 @@ services:
     command: ["node", "${RELAY_ENTRYPOINT:-pending.js}"]
     env_file: .env
     environment:
-      ADMIN_PIN: ${ADMIN_PIN:?ADMIN_PIN fehlt}
+      ADMIN_PIN: ${ADMIN_PIN:-}
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:?PUBLIC_ORIGIN fehlt}
       NODE_ENV: production
       RELAY_SERVICES_FILE: /data/services.json

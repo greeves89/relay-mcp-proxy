@@ -25,7 +25,7 @@ Die lokale `.env` in einem geschützten Editor bearbeiten. Alle Adressen mit `ex
 | Variable | Wert |
 | --- | --- |
 | `PUBLIC_ORIGIN` | `https://relay.example.com` ohne Unterpfad |
-| `ADMIN_PIN` | 16 zufällige Ziffern aus einem Passwortmanager |
+| `ADMIN_PIN` | 16 zufällige Ziffern aus einem Passwortmanager oder leer bei konfiguriertem [OIDC](OIDC.md) |
 | `RELAY_ENTRYPOINT` | `pending.js` |
 | `RELAY_STATE_KEY` | Eigener Schlüssel aus 32 zufälligen Bytes in Base64. Dauerhaft und getrennt vom Datenordner sichern. |
 | `RELAY_REGISTRATION_OPEN` | Zunächst `false` |
@@ -34,7 +34,7 @@ Die lokale `.env` in einem geschützten Editor bearbeiten. Alle Adressen mit `ex
 docker compose up -d --build
 ```
 
-Die externe Relay-Adresse öffnen und mit der PIN anmelden. Die PIN dient ausschließlich der Administration. Für den ersten Zugriff unter **MCP-Server → Atlassian Cloud → Einrichten** die drei Adressen prüfen.
+Die externe Relay-Adresse öffnen und mit dem freigegebenen persönlichen Konto oder der eingerichteten PIN anmelden. Die PIN dient ausschließlich der Administration. Für den ersten Zugriff unter **MCP-Server → Atlassian Cloud → Einrichten** die drei Adressen prüfen.
 
 ![Server-URL, OAuth-Rückruf und Domainfreigabe im Dialog für die Einrichtung](docs/images/anbindung.png)
 

@@ -69,7 +69,12 @@ function paint() {
   $("login").hidden = !!data;
   $("desk").hidden = $("logout").hidden = !data;
   $("setup").hidden = $("design").hidden = !data?.admin;
-  $("metrics").hidden = !data?.admin;
+  $("metrics").hidden = $("operationsButton").hidden = !data?.admin;
+  if (!data?.admin) {
+    $("opsConfirm").close();
+    $("operations").close();
+    $("opsContent").replaceChildren();
+  }
   if (!data?.admin) {
     document.querySelector(".pill").textContent = "Relay · MCP";
     $("newServer").close();
@@ -263,13 +268,25 @@ async function init() {
     apply(document.documentElement, theme);
     const mode = await (await fetch("/mode")).json();
     pilot = mode.pilot;
-    $("pinForm").hidden = !mode.pinLogin;
+    $("oidcLogin").hidden = !mode.oidcLogin;
+    $("pinToggle").hidden = !(mode.oidcLogin && mode.pinLogin);
+    $("pinForm").hidden = !mode.pinLogin || !!mode.oidcLogin;
+    $("pinToggle").onclick = () => {
+      $("pinForm").hidden = !$("pinForm").hidden;
+      $("pinToggle").setAttribute(
+        "aria-expanded",
+        String(!$("pinForm").hidden),
+      );
+      $("adminPin").value = "";
+      if (!$("pinForm").hidden) $("adminPin").focus();
+    };
     $("signin").hidden = !!mode.setupOnly;
     if (mode.setupOnly) {
       $("welcome").textContent = "Administration";
-      $("introText").textContent = mode.pinLogin
-        ? "Verwalte MCP-Server und passe das Erscheinungsbild von Relay an."
-        : "Die Anmeldung wird eingerichtet.";
+      $("introText").textContent =
+        mode.pinLogin || mode.oidcLogin
+          ? "Verwalte MCP-Server und passe das Erscheinungsbild von Relay an."
+          : "Die Anmeldung wird eingerichtet.";
       $("accessHint").textContent = mode.bridgeEnabled
         ? "Persönliche Anmeldung über Atlassian"
         : "Persönliche Zugänge noch gesperrt";
@@ -282,7 +299,7 @@ async function init() {
       : "Die Sitzung endet nach 30 Minuten.";
     if (mode.setupOnly)
       $("hint").textContent = mode.bridgeEnabled
-        ? "Atlassian im Chat über OAuth 2.1 verbinden. Die PIN ist nur für die Administration."
+        ? "Persönliche Dienste direkt im Chat verbinden. Dieser Zugang dient der Administration."
         : "MCP-Aufrufe bleiben bis zur Einrichtung der Benutzeranmeldung gesperrt.";
     await refresh();
     setInterval(() => {
@@ -1071,14 +1088,17 @@ $("skillEditor").onclose = () => {
   skillChanges();
 };
 function skillFailure(status) {
-  return {
-    400: "Namen, Beschreibungen und Anweisungen prüfen.",
-    401: "Bitte erneut anmelden.",
-    403: "Für diese Aktion fehlen die Rechte.",
-    404: "Dieser Dienst ist nicht verfügbar.",
-    409: "Der Stand hat sich geändert. Sichere deinen Entwurf und öffne die Skills erneut.",
-    413: "Die Anweisungen sind zu lang.",
-  }[status] || "Skills konnten nicht verarbeitet werden. Bitte erneut versuchen.";
+  return (
+    {
+      400: "Namen, Beschreibungen und Anweisungen prüfen.",
+      401: "Bitte erneut anmelden.",
+      403: "Für diese Aktion fehlen die Rechte.",
+      404: "Dieser Dienst ist nicht verfügbar.",
+      409: "Der Stand hat sich geändert. Sichere deinen Entwurf und öffne die Skills erneut.",
+      413: "Die Anweisungen sind zu lang.",
+    }[status] ||
+    "Skills konnten nicht verarbeitet werden. Bitte erneut versuchen."
+  );
 }
 async function openSkills(service) {
   $("skillForm").inert = false;
@@ -1129,7 +1149,8 @@ $("skillForm").onsubmit = async (e) => {
       return;
     }
     if (skills.some((s) => s.name === skill.name)) {
-      $("skillError").textContent = "Jeder Skill benötigt einen eindeutigen Namen.";
+      $("skillError").textContent =
+        "Jeder Skill benötigt einen eindeutigen Namen.";
       row.querySelector("input").focus();
       return;
     }
@@ -1142,7 +1163,11 @@ $("skillForm").onsubmit = async (e) => {
     const result = await fetch(session.path, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ skills, revision: session.revision, confirm: true }),
+      body: JSON.stringify({
+        skills,
+        revision: session.revision,
+        confirm: true,
+      }),
     });
     if (!result.ok) throw Error(skillFailure(result.status));
     if (session !== skillSession) return;
@@ -1176,18 +1201,26 @@ function resetDiscovery() {
 $("upstream").oninput = resetDiscovery;
 $("newServer").onclose = resetDiscovery;
 function toolNames(field) {
-  return $(field).value.split(/[,\s]+/).filter(Boolean);
+  return $(field)
+    .value.split(/[,\s]+/)
+    .filter(Boolean);
 }
 function suggestTool(name) {
   const row = item("div", "", "row");
   row.append(item("span", name));
-  for (const [field, label] of [["toolNames", "Lesen"], ["writeNames", "Schreiben"]]) {
+  for (const [field, label] of [
+    ["toolNames", "Lesen"],
+    ["writeNames", "Schreiben"],
+  ]) {
     const button = item("button", label);
     button.type = "button";
     button.setAttribute("aria-label", name + " zu " + label + " hinzufügen");
     button.onclick = () => {
-      if (["toolNames", "writeNames"].some((key) => toolNames(key).includes(name))) {
-        $("discoverStatus").textContent = "Schon zugeordnet. Zum Umstellen zuerst den bisherigen Eintrag entfernen.";
+      if (
+        ["toolNames", "writeNames"].some((key) => toolNames(key).includes(name))
+      ) {
+        $("discoverStatus").textContent =
+          "Schon zugeordnet. Zum Umstellen zuerst den bisherigen Eintrag entfernen.";
         return;
       }
       $(field).value = [...toolNames(field), name].join(", ");
@@ -1221,17 +1254,23 @@ $("discover").onclick = async () => {
       }),
     });
     if (!response.ok)
-      throw Error({
-        400: "Zieladresse und Transport prüfen.",
-        401: "Bitte erneut anmelden.",
-        403: "Keine Berechtigung für diesen Dienst.",
-        409: "Dienst wurde geändert. Bitte erneut öffnen.",
-        422: "Persönliche Verbindung, Dienstrolle und gespeicherte Zieladresse prüfen.",
-        429: "Bitte eine Minute warten.",
-      }[response.status] || "Katalog nicht erreichbar. Werkzeugnamen können manuell eingetragen werden.");
+      throw Error(
+        {
+          400: "Zieladresse und Transport prüfen.",
+          401: "Bitte erneut anmelden.",
+          403: "Keine Berechtigung für diesen Dienst.",
+          409: "Dienst wurde geändert. Bitte erneut öffnen.",
+          422: "Persönliche Verbindung, Dienstrolle und gespeicherte Zieladresse prüfen.",
+          429: "Bitte eine Minute warten.",
+        }[response.status] ||
+          "Katalog nicht erreichbar. Werkzeugnamen können manuell eingetragen werden.",
+      );
     const { tools } = await response.json();
     if (discovery !== controller) return;
-    const known = new Set([...toolNames("toolNames"), ...toolNames("writeNames")]);
+    const known = new Set([
+      ...toolNames("toolNames"),
+      ...toolNames("writeNames"),
+    ]);
     const added = tools.filter((name) => !known.has(name));
     $("discoverStatus").textContent =
       tools.length + " erkannt · " + added.length + " noch nicht zugeordnet";
@@ -1244,3 +1283,187 @@ $("discover").onclick = async () => {
     if (discovery === controller) $("discover").disabled = false;
   }
 };
+
+// Betriebsdaten nur im geöffneten Admin-Dialog halten.
+(() => {
+  const panel = $("operations"),
+    confirm = $("opsConfirm"),
+    content = $("opsContent");
+  const stamp = (ms) =>
+    ms
+      ? new Date(ms).toLocaleString("de-DE", {
+          dateStyle: "short",
+          timeStyle: "short",
+        })
+      : "ausstehend";
+  let ticket = 0;
+  panel.onclose = () => {
+    ticket++;
+    content.replaceChildren();
+    $("opsStatus").textContent = "";
+  };
+  $("opsClose").onclick = () => panel.close();
+  $("opsCancel").onclick = () => confirm.close();
+  confirm.onclose = () => {
+    $("opsTarget").textContent = "";
+    $("opsRevoke").onclick = null;
+  };
+  function ask(s, label) {
+    $("opsTarget").textContent = label;
+    $("opsRevoke").onclick = async () => {
+      confirm.close();
+      const seq = ++ticket;
+      $("opsStatus").textContent = "Widerruf läuft …";
+      content.replaceChildren();
+      $("opsReload").disabled = true;
+      let message;
+      try {
+        const response = await fetch("/portal/operations/revoke", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: s.id, confirm: true }),
+        });
+        message = response.ok
+          ? "Sitzung widerrufen."
+          : "Widerruf nicht bestätigt. Bitte Sitzungen prüfen.";
+      } catch {
+        message = "Verbindung unterbrochen. Bitte Sitzungen prüfen.";
+      }
+      if (ticket === seq) await load(message);
+    };
+    confirm.showModal();
+  }
+  async function load(message = "") {
+    const seq = ++ticket;
+    content.replaceChildren();
+    $("opsStatus").textContent = "Lade Betriebsdaten …";
+    $("opsReload").disabled = true;
+    try {
+      const r = await fetch("/portal/operations", { cache: "no-store" });
+      if (!r.ok) throw Error();
+      const { health: h, sessions, events, actor, direct } = await r.json();
+      if (ticket !== seq || !panel.open || !data?.admin) return;
+      $("opsStatus").textContent = [
+        message,
+        h.setup ? "Einrichtung" : direct ? "Direktbetrieb" : "Entra",
+        actor,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      const cards = item("div", "", "opsCards");
+      function card(label, value, note, warn = false) {
+        const box = item("div", "", warn ? "opsWarn" : "");
+        box.append(
+          item("small", label),
+          item("strong", value),
+          item("span", note, "note"),
+        );
+        cards.append(box);
+      }
+      card(
+        "Status",
+        h.ready ? "Bereit" : "Prüfung nötig",
+        "Start " + stamp(h.started),
+        !h.ready,
+      );
+      card(
+        "Sicherung",
+        h.backup.enabled ? stamp(h.backup.lastSuccess) : "Inaktiv",
+        !h.backup.enabled
+          ? "Keine Automatik"
+          : h.backup.lastFailure > (h.backup.lastSuccess || 0)
+            ? "Letzter Versuch fehlgeschlagen"
+            : "Letzter Erfolg",
+        h.backup.lastFailure > (h.backup.lastSuccess || 0),
+      );
+      card(
+        "Registrierung",
+        h.registrationOpen ? "Offen" : "Geschlossen",
+        "Neue OAuth-Clients",
+      );
+      card(
+        "Protokoll",
+        h.storage.failed
+          ? "Schreibfehler"
+          : h.storage.persistent
+            ? "Dauerhaft"
+            : "Im Speicher",
+        h.statsFailed ? "Statistik gestört" : "Statistik verfügbar",
+        h.storage.failed || h.statsFailed,
+      );
+      content.append(
+        cards,
+        item("h3", direct ? "Sitzungen · " + sessions.length : "Sitzungen"),
+      );
+      if (!sessions.length)
+        content.append(
+          item(
+            "p",
+            h.setup
+              ? "Persönliche Zugänge sind noch gesperrt."
+              : direct
+                ? "Keine aktiven Sitzungen."
+                : "Die Sitzungsverwaltung erfolgt über Entra.",
+            "note",
+          ),
+        );
+      for (const s of sessions) {
+        const label = s.service + " · " + s.id.slice(0, 8);
+        const row = item("div", "", "opsRow"),
+          meta = item("div", "");
+        meta.append(
+          item("strong", label),
+          item("div", stamp(s.created) + " bis " + stamp(s.expires), "note"),
+        );
+        const revoke = item("button", "Widerrufen", "danger");
+        revoke.setAttribute("aria-label", label + " widerrufen");
+        revoke.onclick = () => ask(s, label);
+        row.append(
+          meta,
+          item("span", s.write ? "Lesen und Schreiben" : "Lesen"),
+          revoke,
+        );
+        content.append(row);
+      }
+      content.append(item("h3", "Adminprotokoll"));
+      if (!events.length)
+        content.append(item("p", "Noch keine Änderungen.", "note"));
+      for (const e of events) {
+        const row = item("div", "", "opsRow"),
+          meta = item("div", "");
+        meta.append(
+          item("strong", [e.action, e.service].filter(Boolean).join(" · ")),
+          item(
+            "div",
+            e.actor + (e.target ? " · Vorgang " + e.target : ""),
+            "note",
+          ),
+        );
+        const ok = e.status >= 200 && e.status < 300;
+        row.append(
+          meta,
+          item("span", stamp(e.time), "note"),
+          item(
+            "span",
+            ok ? "Erfolgreich" : e.status ? "Fehler " + e.status : "Offen",
+            ok ? "" : "opsWarn",
+          ),
+        );
+        content.append(row);
+      }
+    } catch {
+      if (seq === ticket) {
+        content.replaceChildren();
+        $("opsStatus").textContent =
+          "Betriebsdaten nicht verfügbar. Bitte erneut laden.";
+      }
+    } finally {
+      if (seq === ticket) $("opsReload").disabled = false;
+    }
+  }
+  $("operationsButton").onclick = () => {
+    panel.showModal();
+    load();
+  };
+  $("opsReload").onclick = () => load();
+})();

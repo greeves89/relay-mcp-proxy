@@ -8,6 +8,16 @@ Relay verbindet Open WebUI mit MCP-Servern. Jeder Dienst erhält eine eigene Adr
 
 *Die Screenshots stammen aus einer lokalen Relay-Instanz mit Beispieldaten. Sie enthalten keine produktiven Verbindungen.*
 
+## Betrieb ab 0.6.0
+
+Unter **Administration → Betrieb** stehen der Sicherungsstatus, die Clientregistrierung, aktive MCP-Sitzungen im Direktbetrieb und die letzten Änderungen an der Konfiguration. Zum Widerruf anhand von Dienst, Kurzkennung und Startzeit die Sitzung prüfen und die Aktion bestätigen. Eine Person kann mehrere Sitzungen besitzen.
+
+![Betriebsansicht mit Beispielsitzungen und Adminprotokoll](docs/images/betrieb.png)
+
+- [Persönliche Admin-Anmeldung über OIDC](OIDC.md) nutzt eine explizite Liste erlaubter Konten. Die optionale Notfall-PIN erteilt volle Verwaltungsrechte.
+- [Automatische Sicherungen](BACKUP.md) erfordern ein getrenntes Zielverzeichnis und einen eigenen Schlüssel. Sie sind standardmäßig aus.
+- [Überwachung und Widerruf](BETRIEB.md#betriebsansicht-und-widerruf) beschreibt die Prüfungen beim Start und die Grenzen der Protokollierung.
+
 ## Was ist nachgewiesen?
 
 Im privaten Pilot mit Relay 0.3.0 hat eine Person über Open WebUI ein Testticket erstellt und vor sowie nach einem Neustart zurückgelesen. In einer getrennten Testinstanz mit 0.4.0 wurden beide Clientgenerationen gegen beide Protokollwege eines öffentlichen Dokumentationsdienstes geprüft. Alle vier Kombinationen lieferten Suchergebnisse. Der Skill-Test nutzte einen SDK-Client und einen lokalen Anbieter.
@@ -32,7 +42,7 @@ Der enthaltene [Jira-Leseskill](jira-skill.md) stammt aus Relay. Er beschreibt d
 
 | Aufgabe | Zugang |
 | --- | --- |
-| Server und Werkzeugrechte verwalten, Statistik ansehen | Admin-PIN in Relay |
+| Server und Werkzeugrechte verwalten, Statistik ansehen | Persönliches Admin-Konto oder aktivierte Admin-PIN |
 | Im Chat ein eigenes Projekt lesen | Persönliche Freigabe des verbundenen Dienstes |
 | Einen öffentlichen Dienst nutzen | Bestätigung für den gewählten Dienst |
 | Eine bestehende Unternehmensanmeldung einbinden | Optionaler [Entra-Betrieb](#alternativer-betrieb-mit-entra) |
@@ -123,7 +133,7 @@ Die Anzeige aktualisiert sich alle 15 Sekunden. Bei dauerhafter Speicherung häl
 
 ## Backup und Wiederherstellung
 
-Die [Anleitung zur Offline-Sicherung](BACKUP.md) beschreibt die Befehle für Sicherung, Prüfung und Wiederherstellung. Dazu die lokale Instanz geordnet stoppen. Das verschlüsselte Archiv enthält die vorhandenen Dateien für Dienste, Erscheinungsbild, Statistik und lokalen OAuth-Zustand. Schlüssel, externe Konfiguration und eine gegebenenfalls verwendete PostgreSQL-Datenbank getrennt sichern.
+Die [Anleitung zur Sicherung](BACKUP.md) beschreibt die Befehle für Sicherung, Prüfung und Wiederherstellung. Dazu die lokale Instanz geordnet stoppen. Das verschlüsselte Archiv enthält die vorhandenen Dateien für Dienste, Erscheinungsbild, Statistik und lokalen OAuth-Zustand. Schlüssel, externe Konfiguration und eine gegebenenfalls verwendete PostgreSQL-Datenbank getrennt sichern.
 
 Für einen Wiederherstellungstest ein neues Verzeichnis verwenden. Den ursprünglichen Datenbestand behalten. Vor der Freigabe den Stand von Berechtigungen und Widerrufen abgleichen und einen persönlichen Lesezugriff prüfen.
 

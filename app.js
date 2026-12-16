@@ -1,3 +1,5 @@
+import { adminOidc } from "./admin-oidc.js";
+import { openAudit, operations } from "./operations.js";
 import { ownSkills } from "./own-skills.js";
 import { discovery } from "./discovery.js";
 import { modernRequest, modernResponse } from "./modern.js";
@@ -34,6 +36,10 @@ export function application({
   settings,
   managed,
   skillsPath,
+  oidc,
+  backups,
+  auditPath,
+  registrationOpen,
   statsPath,
   adminPin,
   bridge,
@@ -90,11 +96,26 @@ export function application({
     audit,
     directory,
     managed,
+    oidcLogin: !!oidc,
     statsPath,
     bridgeEnabled: !!bridge,
     adminPin: pilot ? undefined : adminPin,
     setupOnly,
   });
+  if (!pilot) {
+    adminOidc(app, origin, ui, oidc);
+    operations(app, {
+      origin,
+      audit: openAudit(auditPath),
+      bridge,
+      backups,
+      stats: ui.stats,
+      oidc,
+      pin: adminPin,
+      registrationOpen,
+      setupOnly,
+    });
+  }
   appearance(app, settings);
   let skillsFor = () => [];
   if (managed && !pilot) {
@@ -320,7 +341,7 @@ export function application({
           skillsFor(req.service.id),
         );
       const server = new Server(
-        { name: "Relay", version: "0.5.0" },
+        { name: "Relay", version: "0.6.0" },
         { capabilities: { tools: {} } },
       );
       async function run(params) {

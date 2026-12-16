@@ -33,6 +33,17 @@
             welche Anfragen über dein Konto laufen.
           </p>
           <a class="primary" id="signin" href="/login">Anmelden</a>
+          <a class="primary" id="oidcLogin" href="/admin/oidc" hidden
+            >Persönlich anmelden</a
+          >
+          <button
+            id="pinToggle"
+            aria-controls="pinForm"
+            aria-expanded="false"
+            hidden
+          >
+            Notzugang mit PIN
+          </button>
           <form id="pinForm" hidden>
             <label for="adminPin">Admin-PIN</label>
             <div class="field">
@@ -76,6 +87,9 @@
             <h1 id="deskTitle">Übersicht</h1>
           </div>
           <div class="right">
+            <button id="operationsButton" hidden>
+              <i data-lucide="activity"></i> Betrieb
+            </button>
             <button id="setup" hidden>
               <i data-lucide="book-open"></i> Einrichtung</button
             ><button id="design" hidden>
@@ -178,6 +192,33 @@
         </div>
       </section>
     </main>
+    <dialog id="operations" aria-labelledby="opsTitle">
+      <div class="row">
+        <h2 id="opsTitle">Betrieb</h2>
+        <div class="right">
+          <button id="opsReload" aria-label="Betriebsdaten aktualisieren">
+            <i data-lucide="refresh-cw"></i>
+          </button>
+          <button id="opsClose" aria-label="Betrieb schließen">
+            <i data-lucide="x"></i>
+          </button>
+        </div>
+      </div>
+      <p role="status" id="opsStatus"></p>
+      <div id="opsContent"></div>
+    </dialog>
+    <dialog id="opsConfirm" aria-labelledby="opsQuestion">
+      <h2 id="opsQuestion">Sitzung widerrufen?</h2>
+      <p id="opsTarget"></p>
+      <p>
+        Der Zugang endet sofort. Für weitere Zugriffe ist eine neue Anmeldung
+        erforderlich.
+      </p>
+      <div class="row">
+        <button id="opsCancel" autofocus>Abbrechen</button>
+        <button id="opsRevoke" class="danger">Widerrufen</button>
+      </div>
+    </dialog>
     <dialog id="newServer" aria-labelledby="createTitle">
       <div class="row">
         <h2 id="createTitle">MCP-Server anlegen</h2>
@@ -251,9 +292,16 @@
           <label for="resource">Ressourcen-URL (optional)</label
           ><input type="url" id="resource" />
         </div>
-        <section id="discovery" class="toolGroup" aria-label="Werkzeugerkennung">
+        <section
+          id="discovery"
+          class="toolGroup"
+          aria-label="Werkzeugerkennung"
+        >
           <button type="button" id="discover">Werkzeuge erkennen</button>
-          <p class="note">Relay fragt den Katalog beim Anbieter ab. Prüfe jede Aktion vor der Zuordnung. Erst „Server speichern“ übernimmt die Freigabe.</p>
+          <p class="note">
+            Relay fragt den Katalog beim Anbieter ab. Prüfe jede Aktion vor der
+            Zuordnung. Erst „Server speichern“ übernimmt die Freigabe.
+          </p>
           <p id="discoverStatus" role="status"></p>
           <div id="discoveredTools"></div>
         </section>
@@ -295,9 +343,15 @@
     <dialog id="skillEditor" aria-labelledby="skillTitle">
       <div class="row">
         <h2 id="skillTitle">Eigene Skills</h2>
-        <button id="closeSkills" aria-label="Schließen"><i data-lucide="x"></i></button>
+        <button id="closeSkills" aria-label="Schließen">
+          <i data-lucide="x"></i>
+        </button>
       </div>
-      <p class="skillWarning">Alle berechtigten Nutzer dieses Dienstes erhalten die Anweisungen. Hinterlege nur geprüfte Inhalte ohne Zugangsdaten oder vertrauliche Informationen.</p>
+      <p class="skillWarning">
+        Alle berechtigten Nutzer dieses Dienstes erhalten die Anweisungen.
+        Hinterlege nur geprüfte Inhalte ohne Zugangsdaten oder vertrauliche
+        Informationen.
+      </p>
       <p id="skillStatus" role="status"></p>
       <form id="skillForm" hidden>
         <div class="row">
@@ -307,24 +361,49 @@
         <div id="skillList"></div>
         <label class="grantCheck">
           <input type="checkbox" id="confirmSkills" required />
-          <span>Ich habe die Änderungen einschließlich entfernter Skills geprüft und gebe sie für diesen Dienst frei.</span>
+          <span
+            >Ich habe die Änderungen einschließlich entfernter Skills geprüft
+            und gebe sie für diesen Dienst frei.</span
+          >
         </label>
         <p id="skillError" role="alert"></p>
-        <button id="saveSkills" class="primary" disabled>Skills speichern</button>
+        <button id="saveSkills" class="primary" disabled>
+          Skills speichern
+        </button>
       </form>
     </dialog>
     <template id="skillRow">
       <fieldset class="toolGroup">
         <legend>Skill</legend>
-        <label>Name
-          <input name="name" required maxlength="64" pattern="[a-z0-9]+(-[a-z0-9]+)*"
-            placeholder="projekt-lesen" title="Kleinbuchstaben und Ziffern, mit einzelnen Bindestrichen getrennt" />
+        <label
+          >Name
+          <input
+            name="name"
+            required
+            maxlength="64"
+            pattern="[a-z0-9]+(-[a-z0-9]+)*"
+            placeholder="projekt-lesen"
+            title="Kleinbuchstaben und Ziffern, mit einzelnen Bindestrichen getrennt"
+          />
         </label>
-        <label>Beschreibung
-          <input name="description" required maxlength="500" placeholder="Wann soll der Agent diesen Skill verwenden?" />
+        <label
+          >Beschreibung
+          <input
+            name="description"
+            required
+            maxlength="500"
+            placeholder="Wann soll der Agent diesen Skill verwenden?"
+          />
         </label>
-        <label>Anweisungen in Markdown
-          <textarea name="body" required maxlength="32000" rows="6" placeholder="Beschreibe die Schritte und Grenzen des Skills."></textarea>
+        <label
+          >Anweisungen in Markdown
+          <textarea
+            name="body"
+            required
+            maxlength="32000"
+            rows="6"
+            placeholder="Beschreibe die Schritte und Grenzen des Skills."
+          ></textarea>
         </label>
         <button type="button" class="danger">Skill entfernen</button>
       </fieldset>

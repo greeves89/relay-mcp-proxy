@@ -218,7 +218,7 @@ export async function forward(
   kind = "http",
   dispatcher,
 ) {
-  const client = new Client({ name: "relay", version: "0.5.0" });
+  const client = new Client({ name: "relay", version: "0.6.0" });
   const request = (target, init = {}) => {
     if (new URL(target).origin !== url.origin)
       throw Error("Dienstursprung abweichend");

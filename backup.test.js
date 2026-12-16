@@ -36,6 +36,7 @@ test("Offline-Sicherung schließt fremde Dateien aus, SQLite und JSON bleiben le
   const { dir, archive, out, run } = fixture(t),
     secret = key();
   const files = [
+    "admin-audit.json",
     "appearance.json",
     "oauth.sqlite",
     "services.json",
