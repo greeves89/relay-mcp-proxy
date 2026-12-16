@@ -6,3 +6,5 @@ relay-data/
 *.sqlite*
 *.relaybak
 *.relay
+
+.relay-installiert

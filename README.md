@@ -1,5 +1,7 @@
 # Relay
 
+**Neuinstallation unter Linux** · Im Projektverzeichnis `sh install.sh` starten. [Installationsassistent und Voraussetzungen](INSTALLATION.md)
+
 Relay verbindet Open WebUI mit MCP-Servern. Jeder Dienst erhält eine eigene Adresse wie `/mcp/atlassian` oder `/mcp/wissen`. Die Administration legt die erlaubten Werkzeuge fest. Wer im Chat einen OAuth-Dienst nutzt, meldet sich mit dem eigenen Konto beim Anbieter an.
 
 [Installation und erster Chat](SCHNELLSTART.md) · [Betrieb und Sicherheit](BETRIEB.md) · [Backup und Wiederherstellung](BACKUP.md) · [Abnahme](#abnahme)

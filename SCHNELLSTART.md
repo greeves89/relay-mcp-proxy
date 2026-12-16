@@ -1,5 +1,7 @@
 # Relay einrichten und den ersten Jira-Abruf prüfen
 
+**Neuinstallation unter Linux** · Im Projektverzeichnis `sh install.sh` starten. [Installationsassistent und Voraussetzungen](INSTALLATION.md)
+
 Ziel ist eine private MCP-Verbindung in Open WebUI. Eine Testperson meldet sich mit ihrem eigenen Atlassian-Konto an und liest ein Jira-Projekt. Der Direktbetrieb verwendet `pending.js`. Die optionale Variante mit Entra ist in der [README](README.md#alternativer-betrieb-mit-entra) beschrieben.
 
 ## 1. Voraussetzungen prüfen
